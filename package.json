@@ -3,17 +3,21 @@
   "version": "1.0.0",
   "private": true,
   "license": "Apache-2.0",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "ort": "node scripts/copy-ort.mjs",
     "dev": "npm run ort && next dev -p 4310",
     "build": "npm run ort && next build",
     "start": "next start -p 4310",
+    "backend": "rolldown server/local/run.ts --platform node --format esm -d .shots/backend --entry-file-names index.mjs --log-level warn && node .shots/backend/index.mjs",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src tests scripts",
+    "lint": "eslint src server tests scripts",
     "test": "vitest run"
   },
   "dependencies": {
+    "@sparkjsdev/spark": "2.4.0",
     "idb-keyval": "6.3.0",
     "next": "16.5.3",
     "onnxruntime-web": "1.31.1",

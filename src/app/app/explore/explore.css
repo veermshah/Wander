@@ -1,0 +1,222 @@
+.explore {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+.explore .view {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.explore .signs {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.explore .sign {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 0.22em 0.5em;
+  border-radius: 4px;
+  background: rgb(11 9 7 / 0.74);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.1;
+  white-space: nowrap;
+  opacity: 0;
+  translate: -50% -100%;
+  transition: opacity 0.25s;
+}
+.explore .sign::first-letter {
+  text-transform: capitalize;
+}
+.explore .sign[data-on="1"] {
+  opacity: 1;
+}
+.leave {
+  position: absolute;
+  top: calc(1rem + env(safe-area-inset-top));
+  left: var(--gutter);
+  padding: 0.5rem 0.8rem;
+  margin-left: -0.8rem;
+  border-radius: 6px;
+  background: rgb(11 9 7 / 0.74);
+  font-size: 1.0625rem;
+}
+.opening {
+  position: absolute;
+  bottom: 14vh;
+  left: var(--gutter);
+  font-size: clamp(1.8rem, 3.4vw, 3rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.opening progress {
+  display: block;
+  width: min(24rem, 70vw);
+  height: 0.5rem;
+  margin-top: 1rem;
+  appearance: none;
+  border: 0;
+  background: radial-gradient(circle, var(--bark) 34%, transparent 40%) 0 0 / 0.5rem 0.5rem;
+}
+.opening progress::-webkit-progress-bar {
+  background: none;
+}
+.opening progress::-webkit-progress-value {
+  background: radial-gradient(circle, var(--amber) 34%, transparent 40%) 0 0 / 0.5rem 0.5rem;
+}
+.opening progress::-moz-progress-bar {
+  background: radial-gradient(circle, var(--amber) 34%, transparent 40%) 0 0 / 0.5rem 0.5rem;
+}
+.here {
+  position: absolute;
+  bottom: calc(1.8rem + env(safe-area-inset-bottom));
+  left: var(--gutter);
+  pointer-events: none;
+  text-shadow: 0 0 18px rgb(11 9 7 / 0.9), 0 0 4px rgb(11 9 7 / 0.8);
+}
+.here h1 {
+  font-size: clamp(2.4rem, 5vw, 4.6rem);
+}
+.here > p {
+  min-height: 1.5em;
+  margin-top: 0.3rem;
+  font-size: 1.25rem;
+}
+.caps {
+  display: grid;
+  grid-template: ". w . say" 2.4rem "a s d look" 2.4rem / 2.4rem 2.4rem 2.4rem auto;
+  gap: 0.3rem;
+  align-items: center;
+  margin-top: 1rem;
+  font-size: 1.0625rem;
+}
+.caps kbd {
+  display: grid;
+  place-items: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  border: 2px solid var(--chalk);
+  border-radius: 6px;
+  background: rgb(11 9 7 / 0.6);
+  font: inherit;
+  font-weight: 650;
+  text-shadow: none;
+}
+.caps kbd[data-down] {
+  border-color: var(--amber);
+  background: var(--amber);
+  color: var(--void);
+}
+.caps [data-k="W"] {
+  grid-area: w;
+}
+.caps [data-k="A"] {
+  grid-area: a;
+}
+.caps [data-k="S"] {
+  grid-area: s;
+}
+.caps [data-k="D"] {
+  grid-area: d;
+}
+.caps span {
+  grid-area: say;
+  margin-left: 0.8rem;
+  transition: opacity 1s 3s;
+}
+.caps span + span {
+  grid-area: look;
+}
+.caps[data-moved] span {
+  opacity: 0;
+}
+.explore aside {
+  position: absolute;
+  top: calc(1rem + env(safe-area-inset-top));
+  right: var(--gutter);
+  width: 15rem;
+  padding: 0.9rem;
+  border-radius: 8px;
+  background: rgb(11 9 7 / 0.8);
+}
+.plan {
+  display: block;
+  width: 100%;
+  cursor: pointer;
+}
+.explore aside ul {
+  margin: 0.5rem 0 0.3rem;
+}
+.explore aside li button {
+  width: 100%;
+  min-height: 2.4rem;
+  padding: 0.25rem 0.5rem;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font-size: 1.0625rem;
+  text-align: left;
+}
+.explore aside li button:hover {
+  background: rgb(224 147 47 / 0.2);
+}
+.explore aside li button[aria-current] {
+  color: var(--amber-lit);
+  font-weight: 650;
+}
+.explore .toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem;
+  border-top: 1px solid var(--bark);
+  font-size: 1rem;
+}
+.explore .toggle input {
+  width: 1.2rem;
+  height: 1.2rem;
+  accent-color: var(--amber);
+}
+.thumbs {
+  display: none;
+}
+@media (pointer: coarse) {
+  .caps {
+    display: none;
+  }
+  .thumbs {
+    position: absolute;
+    right: var(--gutter);
+    bottom: calc(1.8rem + env(safe-area-inset-bottom));
+    display: grid;
+    gap: 0.6rem;
+  }
+  .thumbs button {
+    min-width: 6rem;
+    min-height: 4rem;
+    border: 2px solid var(--amber);
+    border-radius: 8px;
+    background: rgb(11 9 7 / 0.7);
+    font-weight: 650;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+}
+@media (max-width: 760px) {
+  .explore aside {
+    width: 9.5rem;
+    padding: 0.6rem;
+  }
+  .explore aside :is(ul, .toggle) {
+    display: none;
+  }
+}

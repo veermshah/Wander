@@ -1,8 +1,8 @@
 // Keeps Wander working where there is no signal: everything it has loaded once stays on the phone.
 // Raise this number when a file under /figure, /ort or /icon changes without changing its name.
-const CACHE = "wander-1";
+const CACHE = "wander-2";
 // The vision models are kept by the app itself, in their own cache.
-const SHELL = ["/", "/app", "/app/walk", "/app/record", "/app/look", "/app/route", "/app/map", "/app/home", "/practice.wander", "/practice-house.wander", "/figure/walker.glb"];
+const SHELL = ["/", "/app", "/app/walk", "/app/record", "/app/look", "/app/route", "/app/map", "/app/home", "/app/account", "/app/explore", "/practice.wander", "/practice-house.wander", "/figure/walker.glb"];
 const FOREVER = /^\/(_next\/static|figure|ort|icon)/;
 
 self.addEventListener("install", (e) => {
@@ -46,7 +46,7 @@ async function keepParts(cache, text) {
 self.addEventListener("fetch", (e) => {
   const { request } = e;
   const url = new URL(request.url);
-  if (request.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/models/")) return;
+  if (request.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/models/") || url.pathname.startsWith("/api/")) return;
   if (FOREVER.test(url.pathname)) {
     e.respondWith(
       caches.match(request, { ignoreSearch: true }).then(

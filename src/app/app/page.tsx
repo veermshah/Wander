@@ -2,7 +2,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useUser } from "@/account/client";
 import { Mark } from "@/components/Mark";
+import { Scans } from "@/components/Scans";
 import { understand } from "@/engine/commands";
 import { DEFAULTS, saveSettings, settings, type Settings } from "@/engine/settings";
 import { listHouses, listRoutes, saveHouse, saveRoute, unpack } from "@/engine/store";
@@ -21,6 +23,7 @@ export default function Places() {
   const [hearing, setHearing] = useState(false);
   const ears = useSyncExternalStore(never, canListen, () => false);
   const file = useRef<HTMLInputElement>(null);
+  const { user } = useUser();
 
   useEffect(() => {
     Promise.all([listRoutes(), listHouses()])
@@ -77,6 +80,7 @@ export default function Places() {
           <Mark />
           Wander
         </Link>
+        {user !== undefined && <Link href={user ? "/app/account" : "/app/account?next=/app"}>{user ? "Account" : "Sign in"}</Link>}
       </header>
       <h1>Your places</h1>
       <div className="do">
@@ -111,7 +115,8 @@ export default function Places() {
       <p role="status" className="note">
         {note}
       </p>
-      <h2>Homes</h2>
+      {user && <Scans user={user} />}
+      <h2>{user ? "Homes on this device" : "Homes"}</h2>
       <ul className="routes" aria-busy={houses === null}>
         {houses?.map((h) => (
           <Row key={h.id} href={`/app/home?id=${h.id}`} name={h.name} about={`${plural(h.spots.length, "room")} on ${plural(h.floors.length, "floor")}`} names={h.spots.map((s) => s.name)} />
