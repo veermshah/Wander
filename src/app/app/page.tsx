@@ -5,36 +5,48 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
 import { Mark } from "@/components/Mark";
 import { understand } from "@/engine/commands";
 import { DEFAULTS, saveSettings, settings, type Settings } from "@/engine/settings";
-import { listRoutes, saveRoute, unpackRoute } from "@/engine/store";
-import { STRIDE, type Route } from "@/engine/types";
+import { listHouses, listRoutes, saveHouse, saveRoute, unpack } from "@/engine/store";
+import { STRIDE, type House, type Route } from "@/engine/types";
 import { canListen, listen } from "@/engine/voice";
 
 const never = () => () => {};
 
-export default function Routes() {
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+export default function Places() {
   const router = useRouter();
   const [routes, setRoutes] = useState<Route[] | null>(null);
+  const [houses, setHouses] = useState<House[] | null>(null);
   const [note, setNote] = useState("");
   const [hearing, setHearing] = useState(false);
   const ears = useSyncExternalStore(never, canListen, () => false);
   const file = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    listRoutes()
-      .then(setRoutes)
+    Promise.all([listRoutes(), listHouses()])
+      .then(([r, h]) => {
+        setRoutes(r);
+        setHouses(h);
+      })
       .catch(() => {
         setRoutes([]);
-        setNote("This browser won't let Wander store routes. Turn off private browsing, then reload.");
+        setHouses([]);
+        setNote("This browser won’t let Wander store anything. Turn off private browsing, then reload.");
       });
   }, []);
 
   const open = async (f: File | undefined) => {
     if (!f) return;
     try {
-      const route = await unpackRoute(f);
-      await saveRoute(route);
-      setRoutes(await listRoutes());
-      setNote(`${route.name} added to your routes.`);
+      const it = await unpack(f);
+      if ("kind" in it) {
+        await saveHouse(it);
+        setHouses(await listHouses());
+      } else {
+        await saveRoute(it);
+        setRoutes(await listRoutes());
+      }
+      setNote(`${it.name} added to your places.`);
     } catch (e) {
       setNote(e instanceof Error ? e.message : "That file couldn't be opened.");
     }
@@ -44,15 +56,20 @@ export default function Routes() {
     setNote("");
     try {
       const heard = await listen();
-      const c = heard ? understand(heard, routes ?? []) : null;
-      if (c?.kind === "go") router.push(`/app/walk?route=${c.route.id}`);
-      else setNote(heard ? `I heard “${heard}”, which doesn't match any of your routes.` : "I didn't hear anything.");
+      const places = [
+        ...(routes ?? []).map((r) => ({ name: r.name, href: `/app/walk?route=${r.id}` })),
+        ...(houses ?? []).flatMap((h) => h.spots.map((s) => ({ name: s.name, href: `/app/walk?house=${h.id}&to=${s.id}` }))),
+      ];
+      const c = heard ? understand(heard, places) : null;
+      if (c?.kind === "go") router.push(c.place.href);
+      else setNote(heard ? `I heard “${heard}”, which doesn’t match any of your places.` : "I didn’t hear anything.");
     } catch (e) {
       setNote((e as Error).message);
     }
     setHearing(false);
   };
 
+  const some = !!routes?.length || !!houses?.length;
   return (
     <main className="page">
       <header>
@@ -61,18 +78,21 @@ export default function Routes() {
           Wander
         </Link>
       </header>
-      <h1>Your routes</h1>
+      <h1>Your places</h1>
       <div className="do">
-        {ears && !!routes?.length && (
+        {ears && some && (
           <button type="button" className="button" onClick={() => void ask()} aria-pressed={hearing}>
             {hearing ? "Listening…" : "Say where to"}
           </button>
         )}
-        <Link className={ears && routes?.length ? "button quiet" : "button"} href="/app/record">
+        <Link className={ears && some ? "button quiet" : "button"} href="/app/map">
+          Map a home
+        </Link>
+        <Link className="button quiet" href="/app/record">
           Record a route
         </Link>
         <button type="button" className="button quiet" onClick={() => file.current?.click()}>
-          Add a shared route
+          Add a shared file
         </button>
         <Link className="button quiet" href="/app/look">
           Look ahead
@@ -91,31 +111,46 @@ export default function Routes() {
       <p role="status" className="note">
         {note}
       </p>
+      <h2>Homes</h2>
+      <ul className="routes" aria-busy={houses === null}>
+        {houses?.map((h) => (
+          <Row key={h.id} href={`/app/home?id=${h.id}`} name={h.name} about={`${plural(h.spots.length, "room")} on ${plural(h.floors.length, "floor")}`} names={h.spots.map((s) => s.name)} />
+        ))}
+        <Row href="/app/home?id=practice" name="Practice house" about="6 rooms on 2 floors" names={["No camera needed"]} />
+      </ul>
+      <h2>Routes</h2>
       <ul className="routes" aria-busy={routes === null}>
         {routes?.map((r) => (
-          <Row key={r.id} href={`/app/walk?route=${r.id}`} details={`/app/route?id=${r.id}`} name={r.name} from={r.from} steps={Math.round(r.length / STRIDE)} names={r.landmarks.map((l) => l.name)} />
+          <Row
+            key={r.id}
+            href={`/app/walk?route=${r.id}`}
+            details={`/app/route?id=${r.id}`}
+            name={r.name}
+            about={`From ${r.from}, about ${Math.round(r.length / STRIDE)} steps`}
+            names={r.landmarks.map((l) => l.name)}
+          />
         ))}
-        <Row href="/app/walk?practice=1" details="/app/route?id=practice" name="Practice hallway" from="your chair" steps={55} names={["No camera needed"]} />
+        <Row href="/app/walk?practice=1" details="/app/route?id=practice" name="Practice hallway" about="From your chair, about 55 steps" names={["No camera needed"]} />
       </ul>
-      {routes?.length === 0 && <p className="empty">Nothing recorded on this device yet. Try the practice hallway first, then record a real route with someone who knows the way.</p>}
+      {routes !== null && houses !== null && !some && <p className="empty">Map a home to be guided between any of its rooms. Record a route for one walk in a bigger building, such as the lobby to your desk.</p>}
       <Preferences />
     </main>
   );
 }
 
-function Row({ href, details, name, from, steps, names }: { href: string; details: string; name: string; from: string; steps: number; names: string[] }) {
+function Row({ href, details, name, about, names }: { href: string; details?: string; name: string; about: string; names: string[] }) {
   return (
     <li>
       <Link className="go" href={href}>
         <strong>{name}</strong>
-        <span>
-          From {from}, about {steps} steps
-        </span>
+        <span>{about}</span>
         {names.length > 0 && <span className="pass">{names.join(", ")}</span>}
       </Link>
-      <Link className="more" href={details}>
-        Details<span className="sr"> for {name}</span>
-      </Link>
+      {details && (
+        <Link className="more" href={details}>
+          Details<span className="sr"> for {name}</span>
+        </Link>
+      )}
     </li>
   );
 }

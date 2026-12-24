@@ -21,8 +21,48 @@ export type Hold = {
   roll?: number;
 };
 
-/** What the raw depth must be multiplied by, or null when too little floor is in view. */
+/**
+ * Median 1/depth of the middle of each row, near rows last. A flat surface makes
+ * these a straight line. `far` below 0.5 looks past things standing on the floor.
+ */
+function middleRows(depth: Float32Array, from: number, half: number, far: number): { v: number; q: number }[] {
+  const rows: { v: number; q: number }[] = [];
+  const row: number[] = [];
+  for (let r = Math.floor(H * from); r < H; r += 5) {
+    row.length = 0;
+    for (let c = Math.floor(W * (0.5 - half)); c < W * (0.5 + half); c += 4) row.push(1 / Math.max(0.05, depth[r * W + c]));
+    rows.push({ v: (((r + 0.5) / H) * 2 - 1) * TAN, q: percentile(row, far) });
+  }
+  return rows;
+}
+
+/**
+ * The surface in front of someone's feet: how steeply it rises (0 is level
+ * floor, a wall is very steep) and the scale that makes its distance true.
+ */
+export function groundPlane(depth: Float32Array, hold: Hold): { scale: number; rise: number; share: number } | null {
+  const rows = middleRows(depth, 0.56, 0.3, 0.2);
+  let best = { n: 0, a: 0, b: 0 };
+  for (let i = 0; i < rows.length; i++)
+    for (let j = i + 6; j < rows.length; j++) {
+      const b = (rows[j].q - rows[i].q) / (rows[j].v - rows[i].v);
+      const a = rows[i].q - b * rows[i].v;
+      let n = 0;
+      for (const p of rows) if (Math.abs(a + b * p.v - p.q) < 0.03 * p.q) n++;
+      if (n > best.n) best = { n, a, b };
+    }
+  if (!best.n) return null;
+  const [ct, st] = [Math.cos(hold.tilt), Math.sin(hold.tilt)];
+  const [i, j] = [best.a * hold.height, best.b * hold.height];
+  const scale = i * st + j * ct;
+  return { scale, rise: scale > 0.02 ? (i * ct - j * st) / scale : 99, share: best.n / rows.length };
+}
+
+/** What the raw depth must be multiplied by, or null when the floor isn't clearly in view. */
 export function floorScale(depth: Float32Array, hold: Hold): number | null {
+  const ground = groundPlane(depth, hold);
+  // Only rule the floor out on good evidence of a slope or a wall, not because a chair hides part of it.
+  if (ground && ground.share > 0.62 && Math.abs(ground.rise) > 0.32) return null;
   const ratios: number[] = [];
   const row: number[] = [];
   for (let r = H >> 1; r < H; r += 4) {
@@ -47,11 +87,18 @@ export function floorScale(depth: Float32Array, hold: Hold): number | null {
 export class Ruler {
   scale = 0.6;
   private seen = 0;
-  update(depth: Float32Array, hold: Hold) {
-    const s = floorScale(depth, hold);
+  /** Looks since the floor was last seen clearly. */
+  stale = 99;
+  /** On stairs the floor is not where geometry says it is, so keep the last good answer. */
+  update(depth: Float32Array, hold: Hold, onStairs = false) {
+    const s = onStairs ? null : floorScale(depth, hold);
+    this.stale++;
     if (s !== null) {
+      this.stale = 0;
       this.seen++;
-      this.scale += (s - this.scale) * Math.max(0.25, 1 / this.seen);
+      // One odd frame should not double every distance.
+      const step = this.seen > 4 ? clamp(s, this.scale * 0.8, this.scale * 1.25) : s;
+      this.scale += (step - this.scale) * Math.max(0.25, 1 / this.seen);
     }
     return this.scale;
   }
@@ -75,25 +122,41 @@ export function unproject(c: number, r: number, z: number, hold: Hold): [number,
 }
 
 export type Way = {
-  /** Metres to the nearest solid thing in each lane; Infinity when clear. */
+  /** Metres to the nearest solid thing beside the lane; Infinity when clear. */
   left: number;
+  /** How far someone could walk before something stops them. */
   centre: number;
   right: number;
   /** Nearest thing at face height with nothing under it. A cane passes below these. */
   head: number;
-  /** All three lanes end together: a wall, not an object. */
+  /** What stops them is a wall, not an object. */
   wall: boolean;
+  /** Which way round it is open, if either. */
+  open?: Side | null;
 };
 
 const REACH = 5;
 const BIN = 0.1;
 const BINS = REACH / BIN;
 const LANE = 0.34;
+/** Half of what a person needs to walk through. */
+const BODY = 0.25;
+const COL = 0.05;
+const COLS = 52;
+const colOf = (x: number) => Math.floor(x / COL + COLS / 2);
 
+/**
+ * How far someone could walk, as a person-wide lane that follows the space.
+ *
+ * In a tight hallway a phone that points a few degrees off sees the wall slide
+ * across the middle of the picture. That is not an obstacle: the lane can bend
+ * with the wall, or line up with a doorway. It cannot jump sideways, so a chair
+ * still stops it.
+ */
 export function readWay(depth: Float32Array, scale: number, hold: Hold): Way {
-  const area = [new Float32Array(BINS), new Float32Array(BINS), new Float32Array(BINS)];
-  const high = new Float32Array(BINS);
-  const low = new Float32Array(BINS);
+  const solid = Array.from({ length: BINS }, () => new Float32Array(COLS));
+  const high = Array.from({ length: BINS }, () => new Float32Array(COLS));
+  const low = Array.from({ length: BINS }, () => new Float32Array(COLS));
   const step = 3;
   const pixel = ((2 * TAN) / H) * step;
   for (let r = 0; r < H; r += step)
@@ -102,35 +165,82 @@ export function readWay(depth: Float32Array, scale: number, hold: Hold): Way {
       if (z < 0.25 || z > REACH + 1) continue;
       const [x, y, ahead] = unproject(c, r, z, hold);
       if (ahead < 0.25 || ahead >= REACH || y < 0.16 + ahead * 0.02 || y > 1.95) continue;
-      const lane = x < -LANE ? 0 : x > LANE ? 2 : 1;
-      if (Math.abs(x) > LANE * 3) continue;
+      const k = colOf(x);
+      if (k < 0 || k >= COLS) continue;
       const a = (pixel * z) ** 2;
       const b = Math.floor(ahead / BIN);
-      area[lane][b] += a;
-      if (lane === 1) (y > 1.3 ? high : low)[b] += a;
+      solid[b][k] += a;
+      (y > 1.3 ? high : low)[b][k] += a;
     }
-  const first = (bins: Float32Array, need: number) => {
-    for (let b = 0; b < BINS - 2; b++) if (bins[b] + bins[b + 1] + bins[b + 2] >= need) return (b + 0.5) * BIN;
+  const sum = (g: Float32Array[], b0: number, b1: number, x0: number, x1: number) => {
+    let n = 0;
+    for (let b = Math.max(0, b0); b < Math.min(BINS, b1); b++) for (let k = Math.max(0, colOf(x0)); k <= Math.min(COLS - 1, colOf(x1 - 1e-6)); k++) n += g[b][k];
+    return n;
+  };
+  /** Open stretches across the hallway at one distance, in metres. */
+  const gaps = (b: number): [number, number][] => {
+    const out: [number, number][] = [];
+    let from = -1;
+    for (let k = 0; k <= COLS; k++) {
+      const blocked = k === COLS || solid[b][k] + (solid[b + 1]?.[k] ?? 0) + (solid[b + 2]?.[k] ?? 0) > 0.0045;
+      if (!blocked && from < 0) from = k;
+      if (blocked && from >= 0) {
+        out.push([(from - COLS / 2) * COL, (k - COLS / 2) * COL]);
+        from = -1;
+      }
+    }
+    return out;
+  };
+
+  let lane = 0;
+  let centre = Infinity;
+  let open: Side | null = null;
+  let doors = 0.3;
+  for (let b = 3; b < BINS - 2; b++) {
+    if (sum(solid, b, b + 3, lane - BODY, lane + BODY) < 0.012) continue;
+    const list = gaps(b).filter(([x0, x1]) => x1 - x0 >= BODY * 2);
+    let move = Infinity;
+    for (const [x0, x1] of list) {
+      const want = clamp(lane, x0 + BODY, x1 - BODY) - lane;
+      if (Math.abs(want) < Math.abs(move)) move = want;
+    }
+    // Walls drift across gradually. Doorways and tight spots have two sides close together.
+    const tight = list.some(([x0, x1]) => x1 - x0 < 1.15 && lane + move >= x0 + BODY - 1e-6 && lane + move <= x1 - BODY + 1e-6);
+    if (Math.abs(move) <= 0.055 || (tight && Math.abs(move) <= doors)) {
+      if (Math.abs(move) > 0.055) doors -= Math.abs(move);
+      lane += move;
+      continue;
+    }
+    centre = (b + 0.5) * BIN;
+    // Is there room to step round it, here and for a little way past?
+    const room = (side: -1 | 1) => {
+      for (let s = 0.3; s <= 1; s += 0.05) if (sum(solid, b - 3, b + 6, lane + side * s - 0.28, lane + side * s + 0.28) < 0.012) return s;
+      return Infinity;
+    };
+    const [l, r] = [room(-1), room(1)];
+    open = l === Infinity && r === Infinity ? null : l <= r ? "left" : "right";
+    break;
+  }
+
+  const first = (x0: number, x1: number) => {
+    for (let b = 0; b < BINS - 2; b++) if (sum(solid, b, b + 3, x0, x1) >= 0.05) return (b + 0.5) * BIN;
     return Infinity;
   };
-  // Side lanes run along the wall in a hallway, so they need more evidence.
-  const left = first(area[0], 0.05);
-  const right = first(area[2], 0.05);
-  const centre = first(area[1], 0.014);
-  let head = first(high, 0.02);
-  if (head < Infinity) {
-    const b = Math.floor(head / BIN);
-    let under = 0;
-    for (let k = Math.max(0, b - 3); k < Math.min(BINS, b + 5); k++) under += low[k];
-    if (under > 0.03) head = Infinity;
-  }
-  // A wall fills the centre lane from low to high.
-  let filled = 0;
+  let head = Infinity;
+  for (let b = 3; b < BINS - 2; b++)
+    if (sum(high, b, b + 3, -BODY, BODY) >= 0.018) {
+      head = (b + 0.5) * BIN;
+      // Something standing under it means it is just a tall thing.
+      if (sum(low, b - 3, b + 5, -BODY, BODY) > 0.025) head = Infinity;
+      break;
+    }
+  let wall = false;
   if (centre < Infinity) {
     const b = Math.floor(centre / BIN);
-    for (let k = b; k < Math.min(BINS, b + 6); k++) filled += area[1][k];
+    // A wall fills the lane from low to high.
+    wall = sum(solid, b, b + 6, lane - LANE, lane + LANE) > 0.62 && sum(high, b, b + 6, lane - LANE, lane + LANE) > 0.18;
   }
-  return { left, centre, right, head, wall: filled > 0.68 };
+  return { left: first(-LANE * 3, -LANE), centre, right: first(LANE, LANE * 3), head, wall, open };
 }
 
 /**
@@ -169,10 +279,4 @@ export class Overhead {
 }
 
 /** Which way round something is open, if either. */
-export function openSide(way: Way): Side | null {
-  const need = Math.min(way.centre, way.head) + 0.7;
-  const l = way.left >= need;
-  const r = way.right >= need;
-  if (l && r) return way.left >= way.right ? "left" : "right";
-  return l ? "left" : r ? "right" : null;
-}
+export const openSide = (way: Way): Side | null => way.open ?? null;

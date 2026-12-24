@@ -1,9 +1,9 @@
-import type { Route } from "./types";
-
-export type Command =
-  | { kind: "go"; route: Route }
+export type Command<T = never> =
+  | { kind: "go"; place: T }
   | { kind: "where" | "ahead" | "repeat" | "stop" | "help" }
   | { kind: "mark"; name: string }
+  | { kind: "back"; name: string }
+  | { kind: "stairs"; way: -1 | 0 | 1 }
   | { kind: "unknown"; heard: string };
 
 const NUMBERS: Record<string, string> = { zero: "0", one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9", ten: "10", be: "b", bee: "b", see: "c", sea: "c", dee: "d", ay: "a" };
@@ -43,8 +43,19 @@ export function alike(a: string, b: string): number {
   return (2 * hit) / (p.length + q.length);
 }
 
-export function understand(heard: string, routes: Route[] = []): Command {
+/** The best match for a spoken name, or null when nothing is close. */
+export function closest<T extends { name: string }>(said: string, places: T[]): T | null {
+  const best = places.map((place) => ({ place, score: alike(said, place.name) })).sort((a, b) => b.score - a.score)[0];
+  return best && best.score > 0.5 ? best.place : null;
+}
+
+export function understand<T extends { name: string } = never>(heard: string, places: T[] = []): Command<T> {
   const t = heard.toLowerCase().trim();
+  if (/\b(end of (the )?stairs|(top|bottom) of (the )?stairs|off the stairs)\b/.test(t)) return { kind: "stairs", way: 0 };
+  const climb = t.match(/\b(?:going|stairs|walking|heading)\s+(up|down)|\b(up|down)\s*(?:the\s+)?stairs/);
+  if (climb && !/\b(take|guide|bring|navigate)\b/.test(t)) return { kind: "stairs", way: (climb[1] ?? climb[2]) === "up" ? 1 : -1 };
+  const back = t.match(/\bback (?:at|in|to)\s+(?:the |a |an )?(.+)/);
+  if (back) return { kind: "back", name: back[1] };
   if (/\b(stop|cancel|end|quit|pause)\b/.test(t)) return { kind: "stop" };
   if (/\b(where am i|where are we|how far|how long|how much (further|farther))\b/.test(t)) return { kind: "where" };
   if (/\b(ahead|in front|around me|what do you see|what's there|is it clear)\b/.test(t)) return { kind: "ahead" };
@@ -53,7 +64,7 @@ export function understand(heard: string, routes: Route[] = []): Command {
   const mark = t.match(/\b(?:mark|landmark|this is|here is|here's)\s+(?:the |a |an )?(.+)/);
   if (mark) return { kind: "mark", name: mark[1] };
   const to = t.match(/\b(?:take me|guide me|go|walk|bring me|navigate|start)\s*(?:me)?\s*(?:to|for)?\s+(.+)/)?.[1] ?? t;
-  const best = routes.map((route) => ({ route, score: alike(to, route.name) })).sort((a, b) => b.score - a.score)[0];
-  if (best && best.score > 0.5) return { kind: "go", route: best.route };
+  const place = closest(to, places);
+  if (place) return { kind: "go", place };
   return { kind: "unknown", heard };
 }

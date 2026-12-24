@@ -5,6 +5,7 @@
  */
 import * as THREE from "three";
 import { yawAt } from "@/engine/follower";
+import { heightAt } from "@/engine/route";
 import { clamp, wrap } from "@/engine/math";
 import type { Session } from "@/engine/session";
 import { openSide, unproject, type Hold } from "@/engine/space";
@@ -21,7 +22,7 @@ type Pose = { x: number; z: number; yaw: number };
 
 const VERTEX = /* glsl */ `
   attribute vec3 aInk; // seed, tone, born
-  uniform float uPx, uDpr, uClock, uBeat, uMemory, uLost, uTime;
+  uniform float uPx, uDpr, uClock, uBeat, uMemory, uLost, uTime, uFloor;
   uniform vec4 uBody; // x, z, yaw, metres to what is in the way
   uniform float uWarn;
   uniform vec3 uAmber, uEmber, uChalk;
@@ -33,7 +34,9 @@ const VERTEX = /* glsl */ `
     vec3 loose = vec3(sin(a * 3.0 + uTime * 0.4), sin(a * 5.0 + uTime * 0.3), sin(a * 7.0 - uTime * 0.35));
     float come = 1.0 - smoothstep(0.0, uBeat * 1.4, age);
     p += loose * (come * 0.05 + uLost * uLost * 0.55);
-    p.y = max(p.y, 0.004);
+    // Heights are kept from where the walk began; the walker's own floor is always at nought.
+    float high = position.y - uFloor;
+    p.y -= uFloor;
     vec4 mv = viewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * mv;
     float s = sin(uBody.z), c = cos(uBody.z);
@@ -42,7 +45,7 @@ const VERTEX = /* glsl */ `
     float right = d.x * c + d.y * s;
     // Whatever is in the way is drawn in the colour of the cane, not the building.
     float hit = uWarn * smoothstep(uBody.w - 0.45, uBody.w - 0.2, ahead) * (1.0 - smoothstep(uBody.w + 0.55, uBody.w + 0.85, ahead))
-      * (1.0 - smoothstep(0.45, 0.62, abs(right))) * smoothstep(0.1, 0.2, position.y) * (1.0 - smoothstep(2.0, 2.15, position.y));
+      * (1.0 - smoothstep(0.45, 0.62, abs(right))) * smoothstep(0.1, 0.2, high) * (1.0 - smoothstep(2.0, 2.15, high));
     float live = smoothstep(0.0, uBeat, age) * (1.0 - smoothstep(uBeat * 1.7, uBeat * 2.9, age));
     float old = smoothstep(0.0, 0.5, age) * (1.0 - smoothstep(8.0, 11.0, length(d))) * 0.8;
     vAlpha = mix(live, old, uMemory) * mix(0.4, 1.0, tone) * (1.0 - uLost * 0.45);
@@ -51,7 +54,7 @@ const VERTEX = /* glsl */ `
     vAlpha = mix(vAlpha, min(1.0, vAlpha * 1.6), hit);
     vPx = clamp(0.0135 * uPx / -mv.z, 1.5 * uDpr, 3.8 * uDpr) * mix(0.7, 1.2, tone) * (1.0 + hit * 0.25);
     gl_PointSize = vPx;
-    vAlpha *= smoothstep(0.7, 1.5, -mv.z);
+    vAlpha *= smoothstep(0.7, 1.5, -mv.z) * (1.0 - smoothstep(2.0, 2.7, abs(high - 1.1)));
     if (vAlpha < 0.02 || -mv.z < 0.35) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   }
 `;
@@ -80,7 +83,7 @@ class Cloud {
     this.points.frustumCulled = false;
   }
 
-  add(sight: Sight, scale: number, hold: Hold, at: Pose, born: number, reach: number, warn: number | null) {
+  add(sight: Sight, scale: number, hold: Hold, at: Pose & { y: number }, born: number, reach: number, warn: number | null) {
     const start = this.slot * this.each;
     this.slot = (this.slot + 1) % this.slots;
     const p = this.position.array as Float32Array;
@@ -107,7 +110,7 @@ class Cloud {
       if (this.seeds[i] > (hit ? 1 : 0.12 + edge * 1.3)) continue;
       const o = (start + n) * 3;
       p[o] = at.x + c * right + s * ahead;
-      p[o + 1] = Math.max(0, up);
+      p[o + 1] = at.y + Math.max(0.004, up);
       p[o + 2] = at.z + s * right - c * ahead;
       k[o] = this.seeds[(i * 7 + 3) % this.seeds.length];
       k[o + 1] = clamp(0.12 + (luma[px] / 255) * 0.3 + edge * 0.75, 0, 1);
@@ -137,7 +140,9 @@ export class LiveScene {
   private walker: Walker | null = null;
   private now: Cloud;
   private memory: Cloud;
-  private line: Line | null;
+  private line: Line | null = null;
+  private route: Route | null = null;
+  private floor = 0;
   private uniforms = {
     uPx: { value: 900 },
     uDpr: { value: 1 },
@@ -145,6 +150,7 @@ export class LiveScene {
     uClock: { value: 0 },
     uBeat: { value: 0.15 },
     uLost: { value: 0 },
+    uFloor: { value: 0 },
     uBody: { value: new THREE.Vector4(0, 0, 0, 99) },
     uWarn: { value: 0 },
     uAmber: { value: AMBER },
@@ -172,7 +178,6 @@ export class LiveScene {
   constructor(
     private canvas: HTMLCanvasElement,
     private session: Session,
-    private route: Route | null,
     private options: { still: boolean; small: boolean },
   ) {
     this.renderer = makeRenderer(canvas);
@@ -181,7 +186,6 @@ export class LiveScene {
     const seeds = Float32Array.from({ length: tile.length / 2 }, () => Math.random());
     this.now = new Cloud(this.uniforms, 3, small ? 5200 : 9000, tile, seeds, false);
     this.memory = new Cloud(this.uniforms, 34, small ? 2600 : 4600, tile, seeds, true);
-    this.line = route ? new Line(route) : null;
     this.scene.add(this.now.points, this.memory.points, this.rings.points, this.trail.group);
     this.at = session.pose();
   }
@@ -213,8 +217,19 @@ export class LiveScene {
     this.renderer.render(this.scene, this.camera);
   };
 
+  /** The way can change partway through a walk at home. */
+  private follow() {
+    const { route } = this.session;
+    if (route === this.route) return;
+    this.route = route;
+    this.line = route ? new Line(route) : null;
+    this.s = this.session.live.s;
+    this.turn = null;
+  }
+
   private step(dt: number) {
     const { live, snapshot } = this.session;
+    this.follow();
     this.time += dt;
     const target = this.session.pose();
     const before = { ...this.at };
@@ -229,7 +244,7 @@ export class LiveScene {
       const beat = clamp(this.time - this.born, 0.08, 0.9);
       this.uniforms.uBeat.value = ease(this.uniforms.uBeat.value, beat, 3, 0.2);
       this.born = this.time;
-      const pose = { x: live.x, z: live.z, yaw: live.yaw };
+      const pose = { x: live.x, z: live.z, yaw: live.yaw, y: live.y };
       this.now.add(live.sight, live.scale, live.hold, pose, this.time, 10, live.hazard?.d ?? null);
       const k = this.kept;
       if (!k || Math.hypot(pose.x - k.x, pose.z - k.z) > 0.45 || Math.abs(wrap(pose.yaw - k.yaw)) > 0.25) {
@@ -239,6 +254,8 @@ export class LiveScene {
       }
     }
     const u = this.uniforms;
+    this.floor = Math.abs(live.y - this.floor) > 1.5 ? live.y : ease(this.floor, live.y, 5, dt);
+    u.uFloor.value = this.floor;
     // When the looks stop coming, the last picture stays.
     u.uClock.value = Math.min(this.time, this.born + u.uBeat.value * 1.6);
     const lost = snapshot.phase === "lost" && snapshot.status === "running";
@@ -255,7 +272,7 @@ export class LiveScene {
     /* camera */
     const { w: vw, h: vh } = this.size;
     const tall = vw / vh < 1.1;
-    const record = this.session.mode === "record";
+    const record = this.session.mode === "record" || this.session.mode === "map";
     const place = (right: number, up: number, ahead: number) =>
       new THREE.Vector3(at.x + Math.cos(at.yaw) * right + Math.sin(at.yaw) * ahead, up, at.z + Math.sin(at.yaw) * right - Math.cos(at.yaw) * ahead);
     const sway = this.options.still ? 0 : Math.sin(this.time * 0.21) * 0.06;
@@ -292,7 +309,7 @@ export class LiveScene {
   /** While recording, the route is laid down behind the walker. */
   private lay() {
     const last = this.laid.at(-1);
-    if (!last || Math.hypot(last.x - this.at.x, last.z - this.at.z) > 0.12) this.laid.push({ ...this.at });
+    if (!last || Math.hypot(last.x - this.at.x, last.z - this.at.z) > 0.12) this.laid.push({ ...this.at, y: this.floor });
     const n = this.laid.length;
     this.trail.alpha = n > 6 ? 1 : 0;
     if (n > 6)
@@ -302,7 +319,7 @@ export class LiveScene {
           const a = this.laid[Math.floor(i)];
           const b = this.laid[Math.min(n - 1, Math.floor(i) + 1)];
           const f = i % 1;
-          return { x: mix(a.x, b.x, f), z: mix(a.z, b.z, f), yaw: a.yaw + wrap(b.yaw - a.yaw) * f };
+          return { x: mix(a.x, b.x, f), z: mix(a.z, b.z, f), y: mix(a.y ?? 0, b.y ?? 0, f) - this.floor, yaw: a.yaw + wrap(b.yaw - a.yaw) * f };
         },
         Math.max(0, (n - 60) * 0.12),
         (n - 1) * 0.12,
@@ -339,7 +356,7 @@ export class LiveScene {
       (d) => {
         const p = this.toWorld(d);
         const b = Math.exp(-((d - hazardAt) ** 2) / 1.1) * this.bend;
-        return { x: p.x + Math.cos(p.yaw) * b, z: p.z + Math.sin(p.yaw) * b, yaw: p.yaw };
+        return { ...p, x: p.x + Math.cos(p.yaw) * b, z: p.z + Math.sin(p.yaw) * b };
       },
       start,
       end,
@@ -353,7 +370,7 @@ export class LiveScene {
     const c = Math.cos(this.turn ?? 0);
     const s = Math.sin(this.turn ?? 0);
     const [dx, dz] = [p.x - o.x, p.z - o.z];
-    return { x: this.at.x + dx * c - dz * s, z: this.at.z + dx * s + dz * c, yaw: p.yaw + (this.turn ?? 0) };
+    return { x: this.at.x + dx * c - dz * s, z: this.at.z + dx * s + dz * c, y: heightAt(this.route!, d) - heightAt(this.route!, this.s), yaw: p.yaw + (this.turn ?? 0) };
   }
 
   private label() {
@@ -367,8 +384,9 @@ export class LiveScene {
         if (!showing || d < 0.7 || d > 7) return { id: l.id, x: 0, y: 0, on: false };
         const p = this.toWorld(l.s);
         const out = l.side === "right" ? 1.15 : l.side === "left" ? -1.15 : 0;
-        v.set(p.x + Math.cos(p.yaw) * out, 1.45, p.z + Math.sin(p.yaw) * out).project(this.camera);
-        const on = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 0.95 && !(Math.abs(v.x - head.x) < 90 / this.size.w && Math.abs(v.y - head.y) < 0.45);
+        v.set(p.x + Math.cos(p.yaw) * out, 1.45 + (p.y ?? 0), p.z + Math.sin(p.yaw) * out).project(this.camera);
+        // On a wide screen the words sit on the right.
+        const on = v.z < 1 && v.x > -1.05 && v.x < (this.size.w / this.size.h < 1.1 ? 1.05 : 0.16) && Math.abs(v.y) < 0.95 && !(Math.abs(v.x - head.x) < 90 / this.size.w && Math.abs(v.y - head.y) < 0.45);
         return { id: l.id, x: ((v.x + 1) / 2) * this.size.w, y: ((1 - v.y) / 2) * this.size.h, on };
       }),
     });

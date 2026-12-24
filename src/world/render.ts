@@ -1,6 +1,6 @@
 /** Renders the building as an ordinary lit interior: what a phone camera would see on the practice walk. */
 import * as THREE from "three";
-import { BEAM, CHAIR, FIXTURES, FLOORS, HEIGHT, SHELL, type Box, type Paint } from "./building";
+import { HALLWAY, type Box, type Paint, type Slab, type World } from "./building";
 
 const COLORS: Record<Paint, string> = {
   wall: "#cfc8ba",
@@ -26,6 +26,17 @@ const COLORS: Record<Paint, string> = {
   red: "#c22d22",
   glass: "#9fb7c6",
   yellow: "#d9a323",
+  wallD: "#c3cbbd",
+  wallE: "#d9d0c6",
+  wood: "#a47a50",
+  carpet: "#a39a8f",
+  tile: "#c8cccb",
+  sofa: "#52667a",
+  linen: "#e6e1d6",
+  blanket: "#7d4b3e",
+  white: "#eeece6",
+  black: "#1d1c1b",
+  counter: "#46423d",
 };
 
 function rng(seed: number) {
@@ -63,8 +74,8 @@ function toTexture(c: HTMLCanvasElement, repeat?: [number, number]) {
   return t;
 }
 
-/** Plaster, terrazzo or ceiling tile. */
-function surface(base: string, kind: "plaster" | "terrazzo" | "tile", seed: number) {
+/** Plaster, terrazzo, tile, floorboards or carpet. */
+function surface(base: string, kind: "plaster" | Slab["kind"], seed: number) {
   const [c, g] = canvas(512, 512);
   const r = rng(seed);
   g.fillStyle = base;
@@ -87,6 +98,21 @@ function surface(base: string, kind: "plaster" | "terrazzo" | "tile", seed: numb
     g.strokeStyle = "rgba(60,54,46,.55)";
     g.lineWidth = 5;
     g.strokeRect(0, 0, 512, 512);
+  } else if (kind === "wood") {
+    for (let i = 0; i < 6; i++) {
+      const x = (i * 512) / 6;
+      g.fillStyle = `rgba(${r() > 0.5 ? "255,230,190" : "40,22,8"},${0.05 + r() * 0.14})`;
+      g.fillRect(x, 0, 512 / 6, 512);
+      for (let k = 0; k < 26; k++) {
+        g.fillStyle = `rgba(40,22,8,${r() * 0.14})`;
+        g.fillRect(x + r() * 80, r() * 400, 1 + r() * 2, 60 + r() * 200);
+      }
+      g.fillStyle = "rgba(24,13,5,.6)";
+      g.fillRect(x, 0, 2.5, 512);
+      g.fillRect(x, r() * 512, 512 / 6, 2.5);
+    }
+  } else if (kind === "carpet") {
+    speck(16000, 3, 0.26);
   } else {
     speck(3000, 3, 0.09);
     for (let i = 0; i < 7; i++) {
@@ -143,6 +169,12 @@ function labelTexture(label: string, paint: Paint, aspect: number) {
     g.fillStyle = "#5e564b";
     g.fillRect(w / 2 - 6, 0, 12, h);
     g.fillRect(0, h / 2 - 6, w, 12);
+  } else if (label === "tv") {
+    const glow = g.createLinearGradient(0, 0, w, h);
+    glow.addColorStop(0, "#23262a");
+    glow.addColorStop(1, "#0d0e10");
+    g.fillStyle = glow;
+    g.fillRect(0, 0, w, h);
   } else if (label === "map" || label === "poster") {
     g.fillStyle = label === "map" ? "#e9ece8" : "#223a4c";
     g.fillRect(0, 0, w, h);
@@ -166,7 +198,7 @@ export type BuildingVariant = {
   obstacles?: boolean;
 };
 
-export function createBuilding({ daylight = 1, obstacles = false }: BuildingVariant = {}) {
+export function createBuilding({ daylight = 1, obstacles = false }: BuildingVariant = {}, world: World = HALLWAY) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color("#0c0b0a");
   const materials = new Map<string, THREE.MeshStandardMaterial>();
@@ -212,24 +244,30 @@ export function createBuilding({ daylight = 1, obstacles = false }: BuildingVari
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.set(...b.at);
     mesh.rotation.y = b.rotY;
+    mesh.rotation.x = b.rotX ?? 0;
     scene.add(mesh);
     disposables.push(geometry);
     return mesh;
   };
 
-  SHELL.forEach((b, i) => {
+  world.shell.forEach((b, i) => {
     add(b, textured(surface(COLORS[b.paint], "plaster", 11 + i), [b.size[0] / 2.4, b.size[1] / 2.4]));
   });
-  const floor = surface(COLORS.floor, "terrazzo", 3);
-  const ceiling = surface(COLORS.ceiling, "tile", 5);
-  for (const [x0, z0, x1, z1] of FLOORS) {
-    const w = x1 - x0;
-    const d = z1 - z0;
-    const at = (y: number): Box => ({ at: [(x0 + x1) / 2, y, (z0 + z1) / 2], size: [w, 0.04, d], rotY: 0, paint: "floor" });
-    add(at(-0.02), textured(floor, [w / 0.9, d / 0.9], 0.5));
-    add(at(HEIGHT + 0.02), textured(ceiling, [w / 0.65, d / 0.65], 0.95));
+  const covers = {
+    terrazzo: { c: surface(COLORS.floor, "terrazzo", 3), each: 0.9, rough: 0.5 },
+    tile: { c: surface(COLORS.ceiling, "tile", 5), each: 0.65, rough: 0.95 },
+    wood: { c: surface(COLORS.wood, "wood", 7), each: 0.72, rough: 0.55 },
+    carpet: { c: surface(COLORS.carpet, "carpet", 9), each: 0.8, rough: 1 },
+  };
+  for (const { rect, y, kind } of world.slabs) {
+    const [x0, z0, x1, z1] = rect;
+    const [w, d] = [x1 - x0, z1 - z0];
+    const { c, each, rough } = covers[kind];
+    // A slab hangs below a floor and sits above a ceiling, so either way its face is at y.
+    const up = kind === "tile" ? 0.02 : -0.02;
+    add({ at: [(x0 + x1) / 2, y + up, (z0 + z1) / 2], size: [w, 0.04, d], rotY: 0, paint: "floor" }, textured(c, [w / each, d / each], rough));
   }
-  const things = obstacles ? [...FIXTURES, ...CHAIR, ...BEAM] : FIXTURES;
+  const things = obstacles ? [...world.fixtures, ...world.clutter] : world.fixtures;
   for (const b of things) {
     if (!b.label) {
       add(b, plain(b.paint));
@@ -249,10 +287,9 @@ export function createBuilding({ daylight = 1, obstacles = false }: BuildingVari
   }
 
   scene.add(new THREE.HemisphereLight("#fff6e6", "#6b6257", 0.62 * daylight + 0.12));
-  for (const b of FIXTURES) {
-    if (b.tag !== "light") continue;
+  for (const at of world.lamps) {
     const lamp = new THREE.PointLight(daylight > 0.7 ? "#fff2dd" : "#ffcf94", 5.4 * daylight, 8.5, 1.7);
-    lamp.position.set(b.at[0], HEIGHT - 0.35, b.at[2]);
+    lamp.position.set(...at);
     scene.add(lamp);
   }
 
@@ -269,7 +306,7 @@ export const CAMERA_FOV = 66;
 export const VIEW_W = 378;
 export const VIEW_H = 504;
 
-export type Pose = { x: number; z: number; yaw: number; height?: number; pitch?: number; roll?: number };
+export type Pose = { x: number; z: number; yaw: number; /** Camera height above the ground floor. */ height?: number; pitch?: number; roll?: number };
 
 /** A pretend phone camera inside the building. */
 export class SimCamera {
@@ -278,20 +315,23 @@ export class SimCamera {
   private camera = new THREE.PerspectiveCamera(CAMERA_FOV, VIEW_W / VIEW_H, 0.05, 60);
   private building: ReturnType<typeof createBuilding>;
 
-  constructor(variant?: BuildingVariant) {
+  constructor(
+    variant?: BuildingVariant,
+    private world: World = HALLWAY,
+  ) {
     this.canvas = document.createElement("canvas");
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(1);
     this.renderer.setSize(VIEW_W, VIEW_H, false);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
-    this.building = createBuilding(variant);
+    this.building = createBuilding(variant, world);
     this.camera.rotation.order = "YXZ";
   }
 
   setVariant(variant: BuildingVariant) {
     this.building.dispose();
-    this.building = createBuilding(variant);
+    this.building = createBuilding(variant, this.world);
   }
 
   render(p: Pose) {

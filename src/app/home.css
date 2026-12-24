@@ -82,6 +82,11 @@
 .sign[data-on="1"] {
   opacity: 1;
 }
+.sign.room {
+  padding: 0.3em 0.45em;
+  border-radius: 0.25rem;
+  background: rgb(11 9 7 / 0.72);
+}
 .chapter {
   position: relative;
   min-height: 190vh;

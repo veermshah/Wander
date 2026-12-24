@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { rng } from "@/engine/math";
 import { AMBER, CHALK, DISC } from "./look";
 
-export type Spot = { x: number; z: number; yaw: number };
+export type Spot = { x: number; z: number; yaw: number; /** height, where the way climbs */ y?: number };
 
 /** Dotted rings round a point: chalk where a cane reaches, amber beyond. */
 export class Rings {
@@ -164,7 +164,7 @@ export class Trail {
         const [c, s] = [Math.cos(p.yaw), Math.sin(p.yaw)];
         for (const e of [-width / 2, width / 2]) {
           this.position[v * 3] = p.x + c * (side + e);
-          this.position[v * 3 + 1] = y;
+          this.position[v * 3 + 1] = (p.y ?? 0) + y;
           this.position[v * 3 + 2] = p.z + s * (side + e);
           this.far[v++] = (length * i) / SEG;
         }
@@ -174,7 +174,7 @@ export class Trail {
     this.geometry.attributes.aFar.needsUpdate = true;
     this.uniforms.uLength.value = length;
     const end = path(to);
-    this.arrow.position.set(end.x, y + 0.004, end.z);
+    this.arrow.position.set(end.x, (end.y ?? 0) + y + 0.004, end.z);
     this.arrow.rotation.set(-Math.PI / 2, Math.PI / 2 - spots[SEG].yaw, 0);
     this.arrow.scale.setScalar(arrow);
   }

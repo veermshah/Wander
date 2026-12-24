@@ -16,6 +16,8 @@ export interface Body {
   height: number;
   /** Total steps so far, including a fraction of the current one. */
   steps(): number;
+  /** Compass bearing of the camera, radians clockwise from north, or null when there is none to trust. */
+  compass(): number | null;
 }
 
 /** Counts footsteps from the phone's accelerometer. */
@@ -68,6 +70,18 @@ export function cameraDirection(alpha: number, beta: number, gamma: number) {
   return { yaw: Math.atan2(east, north), tilt: Math.asin(Math.max(-1, Math.min(1, -up))), roll: Math.atan2(rightUp, Math.abs(topUp)) };
 }
 
+/** Held nearly flat or pointing up, a phone's compass no longer says where the camera points. */
+const steady = (tilt: number) => tilt > 0.06 && tilt < 1.2;
+
+/** The compass reading from a turn event, in radians, or null. iPhones and Android phones report it differently. */
+export function bearingOf(e: { alpha: number | null; beta: number | null; gamma: number | null; absolute?: boolean; webkitCompassHeading?: number; webkitCompassAccuracy?: number }): number | null {
+  if (e.alpha === null || e.beta === null || e.gamma === null) return null;
+  const d = cameraDirection(e.alpha, e.beta, e.gamma);
+  if (!steady(d.tilt)) return null;
+  if (typeof e.webkitCompassHeading === "number") return (e.webkitCompassAccuracy ?? 0) < 0 || (e.webkitCompassAccuracy ?? 0) > 50 ? null : wrap(rad(e.webkitCompassHeading));
+  return e.absolute ? d.yaw : null;
+}
+
 type AskPermission = { requestPermission?: () => Promise<"granted" | "denied"> };
 
 export class PhoneBody implements Body {
@@ -77,6 +91,7 @@ export class PhoneBody implements Body {
   private counter = new StepCounter();
   private first: number | null = null;
   private direction = { yaw: 0, tilt: 0.14, roll: 0 };
+  private north: { bearing: number; at: number } | null = null;
   /** False on laptops and phones that refuse motion access: then the camera alone tracks progress. */
   moving = false;
 
@@ -88,6 +103,7 @@ export class PhoneBody implements Body {
     if (allowed.every((x) => x === "granted")) {
       addEventListener("devicemotion", this.onMotion);
       addEventListener("deviceorientation", this.onTurn);
+      addEventListener("deviceorientationabsolute", this.onNorth as EventListener);
     }
     if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser can't open a camera. Try Safari on iPhone or Chrome on Android.");
     try {
@@ -123,11 +139,18 @@ export class PhoneBody implements Body {
     const d = cameraDirection(e.alpha, e.beta, e.gamma);
     this.first ??= d.yaw;
     this.direction = d;
+    this.onNorth(e);
+  };
+
+  private onNorth = (e: DeviceOrientationEvent) => {
+    const bearing = bearingOf(e as Parameters<typeof bearingOf>[0]);
+    if (bearing !== null) this.north = { bearing, at: performance.now() };
   };
 
   stop() {
     removeEventListener("devicemotion", this.onMotion);
     removeEventListener("deviceorientation", this.onTurn);
+    removeEventListener("deviceorientationabsolute", this.onNorth as EventListener);
     this.stream?.getTracks().forEach((t) => t.stop());
     this.video.srcObject = null;
   }
@@ -145,5 +168,8 @@ export class PhoneBody implements Body {
   }
   steps() {
     return this.counter.at(performance.now() / 1000);
+  }
+  compass() {
+    return this.north && performance.now() - this.north.at < 500 ? this.north.bearing : null;
   }
 }

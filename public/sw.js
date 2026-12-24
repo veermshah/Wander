@@ -2,7 +2,7 @@
 // Raise this number when a file under /figure, /ort or /icon changes without changing its name.
 const CACHE = "wander-1";
 // The vision models are kept by the app itself, in their own cache.
-const SHELL = ["/", "/app", "/app/walk", "/app/record", "/app/look", "/app/route", "/practice.wander", "/figure/walker.glb"];
+const SHELL = ["/", "/app", "/app/walk", "/app/record", "/app/look", "/app/route", "/app/map", "/app/home", "/practice.wander", "/practice-house.wander", "/figure/walker.glb"];
 const FOREVER = /^\/(_next\/static|figure|ort|icon)/;
 
 self.addEventListener("install", (e) => {
@@ -68,7 +68,7 @@ self.addEventListener("fetch", (e) => {
   e.respondWith(
     fetch(request)
       .then((res) => {
-        if (res.ok && (request.mode === "navigate" || url.pathname === "/practice.wander")) {
+        if (res.ok && (request.mode === "navigate" || url.pathname.endsWith(".wander"))) {
           const copy = res.clone();
           e.waitUntil(caches.open(CACHE).then((c) => c.put(url.pathname, copy)));
         }

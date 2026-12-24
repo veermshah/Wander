@@ -223,7 +223,7 @@
 .keys .wide {
   grid-column: 1 / -1;
 }
-.keys button:nth-child(3):nth-last-child(2) {
+.keys:not(.mapping) button:nth-child(3):nth-last-child(2) {
   grid-column: 1 / -1;
 }
 .keys .stop {
@@ -297,6 +297,7 @@
   gap: 0.7rem;
 }
 .panel input:not([type="checkbox"], [type="radio"]),
+.panel select,
 .prefs select {
   width: 100%;
   min-height: 3.5rem;
@@ -420,6 +421,68 @@
 }
 .details .panel {
   justify-content: flex-start;
+}
+
+/* ---------------------------------------------------------- mapped homes */
+.tips {
+  display: grid;
+  gap: 0.6rem;
+}
+.tips li {
+  padding-left: 1.6rem;
+  background: radial-gradient(circle, var(--amber) 0 3px, transparent 3.8px) 0 0.45em / 0.8rem 0.8rem no-repeat;
+  color: #d6cfc3;
+}
+.keys .full,
+.keys .next {
+  grid-column: 1 / -1;
+  min-height: 0;
+}
+.keys button.full {
+  min-height: 4.4rem;
+}
+.floor h2 {
+  margin: 0.4rem 0 0.5rem;
+  color: var(--dust);
+  font-size: 1.1875rem;
+  font-weight: 550;
+  letter-spacing: 0;
+}
+.rooms li {
+  border-top: 2px dotted #6b4d27;
+}
+.rooms li:last-child {
+  border-bottom: 2px dotted #6b4d27;
+}
+.rooms a {
+  display: block;
+  padding: 0.75rem 0;
+  font-size: 1.625rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+  text-decoration: none;
+}
+.rooms a:hover {
+  color: var(--amber-lit);
+}
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.8rem;
+}
+.pair label {
+  display: grid;
+  gap: 0.35rem;
+}
+.pair span {
+  color: var(--dust);
+  font-size: 1.0625rem;
+}
+.routes + h2,
+.page > h2 {
+  margin: 2.6rem 0 0.9rem;
+  font-size: 1.625rem;
 }
 
 /* --------------------------------------------------------------- list page */

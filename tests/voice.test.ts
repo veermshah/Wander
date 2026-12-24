@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Cue } from "@/engine/guide";
+import { together, type Cue } from "@/engine/guide";
 import { Voice } from "@/engine/voice";
 
-const cue = (kind: Cue["kind"], text: string, rank: number, late?: string): Cue => ({ kind, text, rank, late });
+const cue = (kind: Cue["kind"], text: string, rank: number, late?: Cue["late"]): Cue => ({ kind, text, rank, late });
 
 describe("one voice", () => {
   let said: string[];
@@ -34,6 +34,29 @@ describe("one voice", () => {
     v.say(cue("turn", "In 7 steps, turn left.", 3, "Coming up, turn left."));
     vi.advanceTimersByTime(4000);
     expect(said.at(-1)).toBe("Coming up, turn left.");
+  });
+  it("drops a line that is no longer true by the time it can be spoken", () => {
+    let onStairs = false;
+    v.say(cue("stop", "Slow down. Turn left, then stairs going down, about 15.", 5));
+    v.say({ ...cue("turn", "Turn left now.", 3), good: () => !onStairs });
+    v.say(cue("info", "Bedroom, on your right.", 1));
+    onStairs = true;
+    vi.advanceTimersByTime(4500);
+    expect(said).not.toContain("Turn left now.");
+  });
+  it("asks the guide again for the words when a line had to wait", () => {
+    let turned = false;
+    v.say(cue("stop", "Slow down. Turn left, then stairs going down, about 15.", 5));
+    v.say({ ...cue("turn", "Turn left now. Feel for the first stair.", 3), late: () => (turned ? "Feel for the first stair." : "Turn left now. Feel for the first stair.") });
+    turned = true;
+    vi.advanceTimersByTime(4500);
+    expect(said.at(-1)).toBe("Feel for the first stair.");
+  });
+  it("keeps the parts of a line that are still true", () => {
+    v.say(cue("hazard", "Chair, 2 steps ahead.", 4));
+    v.say(together([{ ...cue("turn", "Turn left now.", 3), good: () => false }, cue("info", "Office in 5 steps.", 1, "Office is just ahead.")]));
+    vi.advanceTimersByTime(4000);
+    expect(said.at(-1)).toBe("Office is just ahead.");
   });
   it("drops everything waiting when it says stop", () => {
     v.say(cue("hazard", "Chair, 2 steps ahead.", 4));

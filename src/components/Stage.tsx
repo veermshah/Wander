@@ -14,10 +14,14 @@ const SIGNS = [
   return { ...l, at: [p.x + Math.cos(p.yaw) * out, 0, p.z + Math.sin(p.yaw) * out] as const };
 });
 
+/** Rooms of the practice house, in the order they were walked. */
+const ROOM_NAMES = ["Front door", "Living room", "Kitchen", "Bedroom", "Bathroom", "Office"];
+
 export function Stage({ children }: { children: React.ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const signs = useRef<(HTMLSpanElement | null)[]>([]);
+  const rooms = useRef<(HTMLSpanElement | null)[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "none">("loading");
 
   useEffect(() => {
@@ -71,6 +75,14 @@ export function Stage({ children }: { children: React.ReactNode }) {
             const { x, y } = f.project(spot.set(...sign.at));
             tag.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
           });
+          rooms.current.forEach((tag) => {
+            if (!tag) return;
+            const room = f.rooms.find((r) => r.name === tag.textContent);
+            tag.dataset.on = room ? "1" : "";
+            if (!room) return;
+            const { x, y } = f.project(spot.set(...room.at));
+            tag.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, 0)`;
+          });
         };
         read();
         await story.load();
@@ -113,6 +125,17 @@ export function Stage({ children }: { children: React.ReactNode }) {
             }}
           >
             {s.name}
+          </span>
+        ))}
+        {ROOM_NAMES.map((name, i) => (
+          <span
+            key={name}
+            className="sign room"
+            ref={(el) => {
+              rooms.current[i] = el;
+            }}
+          >
+            {name}
           </span>
         ))}
         </div>

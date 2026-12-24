@@ -4,6 +4,7 @@ import { along, BEAM, CHAIR, PATH_LENGTH } from "@/world/building";
 import { Hallway, type Tag } from "./hallway";
 import { Rings, Trail, type Spot } from "./floor";
 import { ease, makeRenderer, mix, smooth } from "./look";
+import type { Dots } from "./map";
 import { Walker } from "./walker";
 
 type Shot = { eye: THREE.Vector3; look: THREE.Vector3; fov: number; up: number };
@@ -34,6 +35,11 @@ const follow = (back: number, right: number, up: number, ahead: number, lookUp: 
   return { eye: off(path(s - back), right + sway, up + Math.sin(t * 0.17) * 0.03), look: off(path(s + ahead), lookRight, lookUp), fov, up: 0 };
 };
 
+/** Chapters with something of their own to show. */
+export const [MAP, HOME, WARN, LOST, THERE] = [2, 3, 4, 5, 6];
+/** Where the map chapter looks. The house stands here too, so moving on from the map is only a tilt of the head. */
+const MIDDLE = new THREE.Vector3(-5.9, 0, -13.3);
+
 export const CHAPTERS: Chapter[] = [
   { from: 1.9, to: 17.2, speed: 0.72, still: 5.2, shot: follow(2.35, 0.66, 1.92, 2.6, 0.92, 52, 0.12) },
   { from: 1.9, to: 17.2, speed: 0.72, still: 9.6, shot: follow(1.5, 0.84, 2.42, 1.5, 0.1, 56, 0.1) },
@@ -42,7 +48,18 @@ export const CHAPTERS: Chapter[] = [
     to: PATH_LENGTH - 0.6,
     speed: 2.3,
     still: 24,
-    shot: (_s, t, tall) => ({ eye: new THREE.Vector3(-5.9 + Math.sin(t * 0.12) * 2.2, tall ? 56 : 43, -10), look: new THREE.Vector3(-5.9, 0, -13.3), fov: 44, up: 1 }),
+    shot: (_s, t, tall) => ({ eye: new THREE.Vector3(-5.9 + Math.sin(t * 0.12) * 2.2, tall ? 56 : 43, -10), look: MIDDLE.clone(), fov: 44, up: 1 }),
+  },
+  {
+    from: 0,
+    to: PATH_LENGTH,
+    speed: 0,
+    still: 24,
+    shot(_s, t, tall) {
+      const turn = 0.5 + Math.sin(t * 0.11) * 0.17;
+      const far = tall ? 28 : 18.5;
+      return { eye: new THREE.Vector3(MIDDLE.x + Math.sin(turn) * far, 11.5 + (tall ? 5 : 0), MIDDLE.z + Math.cos(turn) * far), look: new THREE.Vector3(MIDDLE.x, 2.6, MIDDLE.z), fov: 44, up: 0 };
+    },
   },
   { from: 20.9, to: 30.4, speed: 0.66, still: 23.6, shot: follow(2.2, 0.72, 2.02, 2.4, 0.86, 54, 0.05) },
   { from: 34.9, to: 34.9, speed: 0, still: 34.9, shot: follow(2.6, 0.5, 1.84, 2.4, 1.0, 54) },
@@ -52,7 +69,10 @@ export const CHAPTERS: Chapter[] = [
 const chairAt = CHAIR[4].at[0];
 const beamAt = BEAM[0].at[0];
 
-export type Frame = { chapter: number; s: number; drawn: number; lost: number; project(at: THREE.Vector3): { x: number; y: number } };
+type Sign = { name: string; at: readonly [number, number, number] };
+type Home = { dots: Dots; way: { at(d: number): Spot; length: number }; signs: Sign[]; walked: number };
+
+export type Frame = { chapter: number; s: number; drawn: number; lost: number; /** the house: its rooms, once they can be seen */ rooms: Sign[]; project(at: THREE.Vector3): { x: number; y: number } };
 
 export class Story {
   private renderer: THREE.WebGLRenderer;
@@ -74,12 +94,15 @@ export class Story {
   private reveal = 0;
   /** While > 0 the dots are apart, and the walker may jump. */
   private cut: number | null = null;
+  private home: Home | null = null;
+  private fetching = false;
   private drawn = 0;
   private lost = 0;
   private lostClock = 0;
   private shot: Shot | null = null;
   private size = { w: 1, h: 1 };
   private visible = true;
+  private gone = false;
   private ringAt = new THREE.Vector3();
   onFrame: ((f: Frame) => void) | null = null;
   onTap: (() => void) | null = null;
@@ -112,14 +135,45 @@ export class Story {
     const dpr = Math.min(window.devicePixelRatio || 1, this.options.small ? 2 : 1.75);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
-    for (const u of [this.hall.uniforms, this.rings.uniforms, this.walker?.uniforms]) if (u) u.uDpr.value = dpr;
+    for (const u of [this.hall.uniforms, this.rings.uniforms, this.walker?.uniforms, this.home?.dots.uniforms]) if (u) u.uDpr.value = dpr;
     if (this.options.still && this.walker) this.renderStill();
   }
 
   /** Scroll position, in chapters. */
   scroll(at: number) {
     this.want = at;
+    if (at > 0.6) void this.bring();
     if (this.options.still && this.walker) this.renderStill();
+  }
+
+  /** Fetch the practice house shortly before its chapter. Without it, that chapter keeps the map from above. */
+  private async bring() {
+    if (this.fetching) return;
+    this.fetching = true;
+    try {
+      const [{ practiceHouse }, { planTo }, { Dots, houseModel, houseWay }] = await Promise.all([import("@/engine/practice-route"), import("@/engine/plan"), import("./map")]);
+      const house = await practiceHouse();
+      const spot = (name: string) => house.spots.find((s) => s.name === name)!;
+      const from = spot("Bedroom").node;
+      const plan = planTo(house, { x: house.x[from], y: house.y[from], z: house.z[from], node: from }, spot("Kitchen"));
+      if (!plan || this.gone) return;
+      const model = houseModel(house);
+      const { x0, x1, z0, z1 } = model.box;
+      const [dx, dz] = [MIDDLE.x - (x0 + x1) / 2, MIDDLE.z - (z0 + z1) / 2];
+      const way = houseWay(house, plan);
+      const dots = new Dots(model);
+      dots.points.position.set(dx, 0, dz);
+      this.scene.add(dots.points);
+      this.home = {
+        dots,
+        way: { length: way.length, at: (d) => { const p = way.at(d); return { ...p, x: p.x + dx, z: p.z + dz }; } },
+        signs: model.signs.map((s) => ({ name: house.spots.find((o) => o.id === s.id)!.name, at: [s.x + dx, s.y, s.z + dz] as const })),
+        walked: 0,
+      };
+      this.resize();
+    } catch (e) {
+      console.warn("Practice house unavailable", e);
+    }
   }
 
   /** Stop drawing while the canvas is off screen. */
@@ -149,7 +203,7 @@ export class Story {
     this.s = CHAPTERS[chapter].still;
     this.reveal = 1;
     this.drawn = this.s;
-    this.lost = chapter === 4 ? 0.5 : 0;
+    this.lost = chapter === LOST ? 0.5 : 0;
     this.shot = null;
     this.time = 100;
     this.walker!.update(0.016, this.stand(), 0.0001, { still: true });
@@ -175,9 +229,10 @@ export class Story {
       this.chapter = next;
       this.lostClock = 0;
       // Already walking this stretch? Carry on. Otherwise let the dots go and gather again there.
-      const near = this.s >= c.from - 0.4 && this.s <= c.to + 0.4 && next !== 2;
+      const near = this.s >= c.from - 0.4 && this.s <= c.to + 0.4 && next !== MAP;
       if (!near) this.cut ??= 0;
-      if (next === 2) this.drawn = 0;
+      if (next === MAP) this.drawn = 0;
+      if (next === HOME && this.home) this.home.walked = 0;
     }
 
     let moved = 0;
@@ -207,10 +262,10 @@ export class Story {
 
     this.lostClock += dt;
     const cycle = this.lostClock % 9;
-    const wantLost = this.chapter === 4 ? smooth(0.9, 2.3, cycle) * (1 - smooth(5.6, 7, cycle)) : 0;
+    const wantLost = this.chapter === LOST ? smooth(0.9, 2.3, cycle) * (1 - smooth(5.6, 7, cycle)) : 0;
     this.lost = ease(this.lost, wantLost, 6, dt);
 
-    const bow = this.chapter >= 3 ? smooth(1.15, 0.5, Math.abs(p.x - beamAt)) * (p.x < -1.5 && this.s < 32 ? 1 : 0) : 0;
+    const bow = this.chapter >= WARN ? smooth(1.15, 0.5, Math.abs(p.x - beamAt)) * (p.x < -1.5 && this.s < 32 ? 1 : 0) : 0;
     const tapped = this.walker!.update(dt, this.stand(), moved, { bow, still: this.lost > 0.3 });
     if (tapped && this.reveal > 0.6) {
       this.hall.tap(this.walker!.tip, this.time);
@@ -233,10 +288,15 @@ export class Story {
     const i = Math.min(CHAPTERS.length - 1, Math.max(0, Math.floor(this.at)));
     const j = Math.min(CHAPTERS.length - 1, i + 1);
     const f = smooth(0.18, 0.82, this.at - i);
-    const map = (n: number) => (n === 2 ? 1 : 0);
+    const { home } = this;
+    const map = (n: number) => (n === MAP || (n === HOME && !home) ? 1 : 0);
     const over = mix(map(i), map(j), f);
-    const a = CHAPTERS[i].shot(this.s, this.time, tall);
-    const b = CHAPTERS[j].shot(this.s, this.time, tall);
+    /** 0-1: how much of the picture is the house. */
+    const house = home ? mix(i === HOME ? 1 : 0, j === HOME ? 1 : 0, f) : 0;
+    const above = over + house;
+    const shot = (n: number) => CHAPTERS[n === HOME && !home ? MAP : n].shot(this.s, this.time, tall);
+    const a = shot(i);
+    const b = shot(j);
     const target: Shot = { eye: a.eye.lerp(b.eye, f), look: a.look.lerp(b.look, f), fov: mix(a.fov, b.fov, f), up: over };
     if (!this.shot || !dt) this.shot = target;
     else {
@@ -249,9 +309,11 @@ export class Story {
     const { eye, look, fov, up } = this.shot;
     const { w: W, h: H } = this.size;
     this.camera.aspect = W / H;
-    this.camera.fov = tall ? fov * mix(1.24, 1.08, over) : fov;
+    this.camera.fov = tall ? fov * mix(1.24, 1.08, above) : fov;
     // Leave room for the words: right of the walker on wide screens, above on tall ones.
-    const [sx, sy] = tall ? [mix(-0.07, 0.13, over), mix(-0.2 - 0.07 * smooth(0.3, 1, 1 - Math.abs(this.at - 1)), -0.2, over)] : [mix(0.17, 0.23, over), 0];
+    const [sx, sy] = tall
+      ? [mix(mix(-0.07, 0.13, above), 0, house), mix(-0.2 - 0.07 * smooth(0.3, 1, 1 - Math.abs(this.at - 1)), -0.2, above) - 0.03 * house]
+      : [mix(0.17, 0.23, above), 0];
     this.camera.setViewOffset(W, H, sx * W, sy * H, W, H);
     this.camera.position.copy(eye);
     this.camera.up.set(0, 1 - up, -up).normalize();
@@ -262,25 +324,29 @@ export class Story {
     const dpr = this.renderer.getPixelRatio();
     const h = this.hall.uniforms;
     if (tall) h.uQuiet.value.set(-1.4, 1.4, 0.24, 1.4);
-    else h.uQuiet.value.set(0.05, 1.5, mix(-0.75, -0.9, over), 0.85);
+    else h.uQuiet.value.set(0.05, 1.5, mix(-0.75, -0.9, above), 0.85);
     for (const u of [h, this.rings.uniforms, w.uniforms]) {
       u.uPx.value = px * dpr;
       u.uTime.value = this.time;
     }
     this.trail.uniforms.uTime.value = this.time;
     h.uFeet.value.set(feet.x, 0, feet.z);
-    this.hall.open = smooth(0.12, 0.7, over);
-    h.uReveal.value = this.reveal;
+    this.hall.open = smooth(0.12, 0.7, above);
+    // The hallway comes apart as the house comes together.
+    const here = this.reveal * (1 - smooth(0, 0.75, house));
+    h.uReveal.value = here;
+    this.hall.group.visible = house < 0.75;
+    w.group.visible = house < 0.75;
     h.uScatter.value = this.lost;
-    this.hall.blocked = ease(h.uObstacles.value, chapter === 3 ? 1 : 0, 4, dt || 9);
-    w.uniforms.uLoose.value = (1 - this.reveal) * 0.9;
+    this.hall.blocked = ease(h.uObstacles.value, chapter === WARN ? 1 : 0, 4, dt || 9);
+    w.uniforms.uLoose.value = (1 - here) * 0.9;
     w.light(feet.yaw + 0.3);
 
     const glow = (tag: Tag, v: number) => this.hall.glow(tag, ease(h.uGlow.value[["none", "chair", "beam", "room3b", "fountain", "bench", "restroom", "light"].indexOf(tag)], v, 5, dt || 9));
     const x = feet.x;
-    glow("chair", chapter === 3 && this.s > 21.6 && x > chairAt - 0.2 ? 0.95 : 0);
-    glow("beam", chapter === 3 && x < chairAt && x > beamAt - 0.3 ? 0.95 : 0);
-    glow("room3b", chapter === 5 ? 0.85 : over * 0.9);
+    glow("chair", chapter === WARN && this.s > 21.6 && x > chairAt - 0.2 ? 0.95 : 0);
+    glow("beam", chapter === WARN && x < chairAt && x > beamAt - 0.3 ? 0.95 : 0);
+    glow("room3b", chapter === THERE ? 0.85 : over * 0.9);
     glow("fountain", over * 0.9);
     glow("bench", over * 0.9);
     glow("restroom", over * 0.9);
@@ -288,13 +354,24 @@ export class Story {
     // The cane's own circle grows in its chapter; from above there is no use for it.
     const cane = smooth(0.3, 1, 1 - Math.abs(this.at - 1));
     this.rings.uniforms.uAt.value.copy(this.ringAt);
-    this.rings.uniforms.uAlpha.value = (1 - over) * this.reveal * (1 - this.lost * 0.85);
+    this.rings.uniforms.uAlpha.value = Math.max(0, 1 - above) * this.reveal * (1 - this.lost * 0.85);
     this.rings.uniforms.uCane.value = mix(0.26, 0.6, cane);
     this.rings.uniforms.uReach.value = mix(1.22, 1.5, cane);
 
     this.drawn = Math.max(this.drawn, this.s);
-    const flat = smooth(0.4, 0.9, over);
-    if (flat > 0.5) this.trail.draw(path, 0, Math.max(0.7, this.drawn), { gap: 0.13, width: 0.075, y: 0.05, arrow: 2.1 });
+    const flat = smooth(0.4, 0.9, above);
+    const indoors = above > 0 ? smooth(0.3, 0.7, house / above) : 0;
+    if (home) {
+      const u = home.dots.uniforms;
+      u.uPx.value = px * dpr;
+      u.uEdge.value = tall ? 9 : 0.2;
+      u.uFade.value = smooth(0.25, 1, house);
+      u.uDrawn.value = dt ? ease(u.uDrawn.value, house > 0.3 ? 1.1 : 0, house > 0.3 ? 1.1 : 6, dt) : house * 1.1;
+      home.dots.points.visible = house > 0.02;
+      home.walked = dt ? (chapter === HOME && house > 0.6 ? ease(home.walked, home.way.length + 1.6, 0.8, dt) : home.walked) : home.way.length;
+    }
+    if (flat > 0.5 && indoors > 0.5) this.trail.draw(home!.way.at, 0, Math.max(0.7, Math.min(home!.way.length, home!.walked)), { gap: 0.1, width: 0.055, y: 0.05, arrow: 1.6 });
+    else if (flat > 0.5) this.trail.draw(path, 0, Math.max(0.7, this.drawn), { gap: 0.13, width: 0.075, y: 0.05, arrow: 2.1 });
     else {
       const start = this.s + 1.22;
       const end = Math.min(PATH_LENGTH + 0.1, this.s + mix(5.4, 6.4, cane));
@@ -303,7 +380,7 @@ export class Story {
         (d) => {
           const p = path(d);
           const mine = Math.exp(-((d - this.s) ** 2) / 2.2) * bend;
-          const chair = p.x < -1.5 && d < 31 && chapter === 3 ? Math.exp(-((p.x - chairAt) ** 2) / 1.2) * 0.66 : 0;
+          const chair = p.x < -1.5 && d < 31 && chapter === WARN ? Math.exp(-((p.x - chairAt) ** 2) / 1.2) * 0.66 : 0;
           const lateral = Math.max(mine, chair);
           return { x: p.x + Math.cos(p.yaw) * lateral, z: p.z + Math.sin(p.yaw) * lateral, yaw: p.yaw };
         },
@@ -311,8 +388,8 @@ export class Story {
         Math.max(start + 0.45, end),
       );
     }
-    const ending = chapter === 5 ? 1 - smooth(PATH_LENGTH - 1.8, PATH_LENGTH - 1.2, this.s) : 1;
-    this.trail.alpha = this.reveal * (1 - this.lost) * Math.abs(flat * 2 - 1) * mix(ending, 1, flat);
+    const ending = chapter === THERE ? 1 - smooth(PATH_LENGTH - 1.8, PATH_LENGTH - 1.2, this.s) : 1;
+    this.trail.alpha = this.reveal * (1 - this.lost) * Math.abs(flat * 2 - 1) * mix(ending, 1, flat) * (flat > 0.5 ? Math.abs(indoors * 2 - 1) : 1);
 
     const v = new THREE.Vector3();
     this.onFrame?.({
@@ -320,6 +397,7 @@ export class Story {
       s: this.s,
       drawn: this.drawn,
       lost: this.lost,
+      rooms: home && house > 0.85 ? home.signs : [],
       project: (at) => {
         v.copy(at).project(this.camera);
         return { x: ((v.x + 1) / 2) * W, y: ((1 - v.y) / 2) * H };
@@ -328,6 +406,8 @@ export class Story {
   }
 
   dispose() {
+    this.gone = true;
+    this.home?.dots.dispose();
     cancelAnimationFrame(this.raf);
     this.visible = false;
     this.hall.dispose();

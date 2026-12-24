@@ -1,14 +1,14 @@
-import { packRoute } from "./store";
-import type { Route } from "./types";
+import { pack } from "./store";
+import type { House, Route } from "./types";
 
-/** Opens the phone's share sheet with the route as a file, or downloads it where there is none. */
-export async function shareRoute(route: Route): Promise<"shared" | "saved" | "cancelled"> {
-  const blob = await packRoute(route);
-  const name = `${route.name.replace(/[^\p{L}\p{N}]+/gu, " ").trim() || "route"}.wander`;
+/** Opens the phone's share sheet with a route or home as a file, or downloads it where there is none. */
+export async function share(it: Route | House): Promise<"shared" | "saved" | "cancelled"> {
+  const blob = await pack(it);
+  const name = `${it.name.replace(/[^\p{L}\p{N}]+/gu, " ").trim() || "wander"}.wander`;
   const file = new File([blob], name, { type: "application/octet-stream" });
   if (navigator.canShare?.({ files: [file] }) && matchMedia("(pointer: coarse)").matches) {
     try {
-      await navigator.share({ files: [file], title: `Wander route to ${route.name}` });
+      await navigator.share({ files: [file], title: "kind" in it ? `Wander map of ${it.name}` : `Wander route to ${it.name}` });
       return "shared";
     } catch (e) {
       if (e instanceof DOMException && e.name === "AbortError") return "cancelled";

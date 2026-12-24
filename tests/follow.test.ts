@@ -80,6 +80,6 @@ describe("turns", () => {
   it("names angles the way people do", () => {
     expect(turnWords(rad(-90))).toBe("turn left");
     expect(turnWords(rad(40))).toBe("bear right");
-    expect(turnWords(rad(170))).toBe("turn all the way around");
+    expect(turnWords(rad(170))).toBe("turn back around to the right");
   });
 });

@@ -29,13 +29,26 @@ export type Paint =
   | "seat"
   | "red"
   | "glass"
-  | "yellow";
+  | "yellow"
+  | "wallD"
+  | "wallE"
+  | "wood"
+  | "carpet"
+  | "tile"
+  | "sofa"
+  | "linen"
+  | "blanket"
+  | "white"
+  | "black"
+  | "counter";
 
 export type Box = {
   /** Centre of the box. */
   at: Vec3;
   size: Vec3;
   rotY: number;
+  /** Slope, for things like a handrail. */
+  rotX?: number;
   paint: Paint;
   /** Text or picture painted on the face that looks into the hallway. */
   label?: string;
@@ -387,3 +400,28 @@ export function walkable(x: number, z: number, radius = 0.25): boolean {
     return x >= l && x <= rr && z >= t && z <= b;
   });
 }
+
+/* ----------------------------------------------------------------- world */
+
+export type Slab = { rect: [number, number, number, number]; y: number; kind: "terrazzo" | "tile" | "wood" | "carpet" };
+
+/** Everything the pretend camera needs to draw somewhere. */
+export type World = {
+  shell: Box[];
+  slabs: Slab[];
+  fixtures: Box[];
+  /** Things left in the way, for a harder walk. */
+  clutter: Box[];
+  lamps: Vec3[];
+};
+
+export const HALLWAY: World = {
+  shell: SHELL,
+  slabs: FLOORS.flatMap((rect): Slab[] => [
+    { rect, y: 0, kind: "terrazzo" },
+    { rect, y: HEIGHT, kind: "tile" },
+  ]),
+  fixtures: FIXTURES,
+  clutter: [...CHAIR, ...BEAM],
+  lamps: FIXTURES.filter((b) => b.tag === "light").map((b): Vec3 => [b.at[0], HEIGHT - 0.35, b.at[2]]),
+};

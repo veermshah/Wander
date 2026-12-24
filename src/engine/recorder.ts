@@ -2,9 +2,35 @@
 import { packPlaces } from "./place";
 import { clamp, wrap } from "./math";
 import { unproject, type Hold } from "./space";
-import { STRIDE, VIEW, type Landmark, type Route, type Side, type Sight } from "./types";
+import { STRIDE, VIEW, type Landmark, type Route, type Side, type Sight, type Stairs } from "./types";
 
 const { w: W, h: H } = VIEW;
+
+/** Metres to whole centimetres, within what a file can hold. */
+export const cm = (v: number) => clamp(Math.round(v * 100), -32000, 32000);
+
+/** A few hundred measured dots around the phone, more of them where the picture has edges: x, y, z in metres, and brightness. */
+export function dots(sight: Sight, yaw: number, scale: number, hold: Hold, most = 460): [number, number, number, number][] {
+  const out: [number, number, number, number][] = [];
+  const c = Math.cos(yaw);
+  const sn = Math.sin(yaw);
+  for (let tries = 0; tries < most * 5.6 && out.length < most; tries++) {
+    const col = 2 + Math.floor(Math.random() * (W - 4));
+    const row = 2 + Math.floor(Math.random() * (H - 4));
+    const i = row * W + col;
+    const d = sight.depth[i];
+    const z = d * scale;
+    if (z < 0.4 || z > 4.6) continue;
+    // Skip the smear between a near thing and the wall behind it.
+    if (Math.abs(sight.depth[i + 2] - sight.depth[i - 2]) > d * 0.14 || Math.abs(sight.depth[i + 2 * W] - sight.depth[i - 2 * W]) > d * 0.2) continue;
+    const edge = Math.abs(sight.luma[i + 1] - sight.luma[i - 1]) + Math.abs(sight.luma[i + W] - sight.luma[i - W]);
+    if (Math.random() > 0.16 + edge / 60) continue;
+    const [right, up, ahead] = unproject(col, row, z, hold);
+    if (up < -0.15 || up > 2.8) continue;
+    out.push([c * right + sn * ahead, Math.max(0, up), sn * right - c * ahead, clamp(90 + edge * 2.4, 0, 255)]);
+  }
+  return out;
+}
 
 export class Recorder {
   private s: number[] = [];
@@ -18,6 +44,7 @@ export class Recorder {
   private walked = 0;
   private cloudAt = -1;
   landmarks: Landmark[] = [];
+  flights: Stairs[] = [];
   distance = 0;
 
   /** Feed every camera look, with the step count and heading at that moment. */
@@ -37,35 +64,12 @@ export class Recorder {
     this.lastAt = sight.at;
     if (this.cloudAt < 0 || this.distance - this.cloudAt >= 0.6 || turned) {
       this.cloudAt = this.distance;
-      this.paint(sight, yaw, scale, hold);
+      for (const [x, y, z, tone] of dots(sight, yaw, scale, hold)) {
+        this.cloud.push(cm(this.x + x), cm(y), cm(this.z + z));
+        this.shade.push(tone);
+      }
     }
     return true;
-  }
-
-  /** Keep a few hundred measured dots, more of them where the picture has edges. */
-  private paint(sight: Sight, yaw: number, scale: number, hold: Hold) {
-    const c = Math.cos(yaw);
-    const sn = Math.sin(yaw);
-    let kept = 0;
-    for (let tries = 0; tries < 2600 && kept < 460; tries++) {
-      const col = 2 + Math.floor(Math.random() * (W - 4));
-      const row = 2 + Math.floor(Math.random() * (H - 4));
-      const i = row * W + col;
-      const d = sight.depth[i];
-      const z = d * scale;
-      if (z < 0.4 || z > 4.6) continue;
-      // Skip the smear between a near thing and the wall behind it.
-      if (Math.abs(sight.depth[i + 2] - sight.depth[i - 2]) > d * 0.14 || Math.abs(sight.depth[i + 2 * W] - sight.depth[i - 2 * W]) > d * 0.2) continue;
-      const edge = Math.abs(sight.luma[i + 1] - sight.luma[i - 1]) + Math.abs(sight.luma[i + W] - sight.luma[i - W]);
-      if (Math.random() > 0.16 + edge / 60) continue;
-      const [right, up, ahead] = unproject(col, row, z, hold);
-      if (up < -0.15 || up > 2.8) continue;
-      const x = this.x + c * right + sn * ahead;
-      const zz = this.z + sn * right - c * ahead;
-      this.cloud.push(clamp(Math.round(x * 100), -32000, 32000), clamp(Math.round(Math.max(0, up) * 100), 0, 32000), clamp(Math.round(zz * 100), -32000, 32000));
-      this.shade.push(clamp(90 + edge * 2.4, 0, 255));
-      kept++;
-    }
   }
 
   mark(name: string, side: Side, s = this.distance) {
@@ -74,12 +78,23 @@ export class Recorder {
     return l;
   }
 
+  /** Call with the way they go at the first step, and with 0 on reaching the end. */
+  stairs(way: -1 | 0 | 1) {
+    const last = this.flights[this.flights.length - 1];
+    if (way) this.flights.push({ s: this.distance, end: Infinity, up: way > 0, steps: 0 });
+    else if (last) {
+      last.end = Math.max(last.s + STRIDE, this.distance);
+      last.steps = Math.max(1, Math.round((last.end - last.s) / STRIDE));
+    }
+  }
+
   get count() {
     return this.s.length;
   }
 
   finish(name: string, from: string, practice = false): Route {
     if (this.s.length < 6 || this.distance < 2) throw new Error("That walk was too short to follow later. Walk at least ten steps.");
+    if (this.flights[this.flights.length - 1]?.end === Infinity) this.stairs(0);
     const { mean, places } = packPlaces(this.places);
     return {
       version: 1,
@@ -93,6 +108,7 @@ export class Recorder {
       mean,
       places,
       landmarks: this.landmarks,
+      ...(this.flights.length ? { stairs: this.flights } : {}),
       cloud: Int16Array.from(this.cloud),
       shade: Uint8Array.from(this.shade),
       ...(practice ? { practice: true } : {}),

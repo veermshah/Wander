@@ -1,5 +1,5 @@
 /** Speaking, listening, and the quiet ticks that stand in for a cane tap. */
-import type { Cue } from "./guide";
+import { wording, type Cue } from "./guide";
 
 export type VoiceMode = "speak" | "screenreader" | "silent";
 
@@ -79,10 +79,16 @@ export class Voice {
     this.current = null;
     const now = performance.now();
     const ready = this.waiting.filter((w) => w.cue.kind === "arrive" || now - w.since < (w.cue.kind === "turn" ? 5000 : 3500)).sort((a, z) => z.cue.rank - a.cue.rank);
-    const next = ready.shift();
-    this.waiting = ready;
-    // Steps counted when it was first due are wrong by now.
-    if (next) this.speak(now - next.since > 900 && next.cue.late ? { ...next.cue, text: next.cue.late } : next.cue, now);
+    this.waiting = [];
+    while (ready.length) {
+      const next = ready.shift()!;
+      // Steps counted when it was first due are wrong by now, and a corner may already be behind them.
+      const text = wording(next.cue, now - next.since > 900);
+      if (!text) continue;
+      this.waiting = ready;
+      this.speak({ ...next.cue, text }, now);
+      return;
+    }
   };
 
   hush() {

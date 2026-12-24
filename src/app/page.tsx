@@ -31,7 +31,7 @@ export default function Home() {
           <section data-chapter className="chapter first">
             <div>
               <h1>Walk it once together. Then walk it on your own.</h1>
-              <p>Wander is an indoor guide for people who are blind or have low vision. Someone walks a route with you once. From then on, your phone talks you through it.</p>
+              <p>Wander is an indoor guide for people who are blind or have low vision. Walk through a home or a route once, and from then on your phone talks you through it.</p>
               <div className="actions">
                 <Link className="button" href="/app/walk?practice=1">
                   Try a practice walk
@@ -54,6 +54,13 @@ export default function Home() {
               <h2>One walk is the whole setup.</h2>
               <p>Press record and walk. Wander remembers how each part of the route looks and how many steps it took. There are no beacons to install and no floor plan to upload.</p>
               <Said>Water fountain, on your right.</Said>
+            </div>
+          </section>
+          <section data-chapter className="chapter">
+            <div>
+              <h2>Map a whole home, stairs and all.</h2>
+              <p>Walk through every room and name it. Wander joins the rooms into one map, floor by floor. After that, start anywhere, ask for a room, and it works out where you are and how to get there.</p>
+              <Said>Slow down. Turn left, then stairs going down, about 15.</Said>
             </div>
           </section>
           <section data-chapter className="chapter">
@@ -92,12 +99,12 @@ export default function Home() {
           <h2>How to use it</h2>
           <ol>
             <li>
-              <h3>Record</h3>
-              <p>Someone who knows the way holds the phone at chest height and walks it at a normal pace. Say or tap a name when you pass something worth knowing, like a fountain or an elevator.</p>
+              <h3>Map or record</h3>
+              <p>For a home, walk through every room with the phone at chest height and name each one. For one walk in a bigger building, record just that route. Tap a button at the start and end of any stairs.</p>
             </li>
             <li>
               <h3>Share</h3>
-              <p>The route is one small file. Send it by message or AirDrop, or hand over the phone. There is no account and nothing is uploaded.</p>
+              <p>A route or a home is one small file. Send it by message or AirDrop, or hand over the phone. There is no account and nothing is uploaded.</p>
             </li>
             <li>
               <h3>Follow</h3>
@@ -114,6 +121,10 @@ export default function Home() {
               <dd>Elevator to desk, desk to restroom, classroom to classroom. The routes you need every day, learned on the first one.</dd>
             </div>
             <div>
+              <dt>Somewhere to stay</dt>
+              <dd>A relative’s house, a vacation rental or a new apartment. Map it on the first day, then get from the bedroom to the kitchen without asking.</dd>
+            </div>
+            <div>
               <dt>Mobility lessons</dt>
               <dd>Teachers record the lesson route, and students repeat it between visits with a voice that says the same landmarks.</dd>
             </div>
@@ -128,8 +139,8 @@ export default function Home() {
           <h2>What it can’t do</h2>
           <ul>
             <li>It does not replace a cane, a guide dog or your own judgment. Use it alongside them.</li>
-            <li>It cannot see stairs going down, curbs, wet floors or clear glass. A cane can find most of these. Wander can’t.</li>
-            <li>It only knows routes that someone has walked and recorded. It can’t plan a new one.</li>
+            <li>It cannot see a drop. It tells you about stairs only because someone marked them on the map, and it can be a step or two out, so find the edge with your cane or foot. It also misses curbs, wet floors and clear glass.</li>
+            <li>It only knows places that someone has walked through. In a mapped home it can find a way between any two rooms, but not through a door nobody went through.</li>
             <li>So far it has been tested in a simulated building, not with travellers in real ones. Try any new route with someone beside you first.</li>
           </ul>
         </section>

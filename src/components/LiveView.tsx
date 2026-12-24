@@ -2,9 +2,9 @@
 /** The measured hallway, with landmark names and the camera's own picture. Sighted helpers see this; everything in it is also spoken. */
 import { useEffect, useRef, useState } from "react";
 import type { Session } from "@/engine/session";
-import type { Route } from "@/engine/types";
 
-export function LiveView({ session, route, inset }: { session: Session; route: Route | null; inset: string }) {
+export function LiveView({ session, inset }: { session: Session; inset: string }) {
+  const { route } = session;
   const canvas = useRef<HTMLCanvasElement>(null);
   const eye = useRef<HTMLDivElement>(null);
   const boxes = useRef<HTMLDivElement>(null);
@@ -19,7 +19,7 @@ export function LiveView({ session, route, inset }: { session: Session; route: R
     void import("@/scene/live").then(async ({ LiveScene }) => {
       if (gone) return;
       try {
-        scene = new LiveScene(canvas.current!, session, route, { still, small: innerWidth < 760 });
+        scene = new LiveScene(canvas.current!, session, { still, small: innerWidth < 760 });
         scene.onFrame = ({ landmarks }) => {
           for (const l of landmarks) {
             const el = signs.current.get(l.id);
@@ -42,7 +42,7 @@ export function LiveView({ session, route, inset }: { session: Session; route: R
       removeEventListener("resize", resize);
       scene?.dispose();
     };
-  }, [session, route]);
+  }, [session]);
 
   // The camera picture itself, with whatever the model recognised outlined.
   useEffect(() => {

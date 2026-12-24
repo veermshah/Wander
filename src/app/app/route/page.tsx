@@ -3,9 +3,9 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { RouteMap } from "@/components/RouteMap";
+import { Stops } from "@/components/Stops";
 import { practiceRoute } from "@/engine/practice-route";
-import { shareRoute } from "@/engine/share";
-import { stopsOf, turnWords } from "@/engine/route";
+import { share } from "@/engine/share";
 import { deleteRoute, getRoute, saveRoute } from "@/engine/store";
 import { STRIDE, type Route } from "@/engine/types";
 
@@ -16,11 +16,6 @@ export default function Page() {
     </Suspense>
   );
 }
-
-const at = (s: number) => {
-  const n = Math.round(s / STRIDE);
-  return n < 2 ? "At the start" : `After ${n} steps`;
-};
 
 function Details() {
   const query = useSearchParams();
@@ -45,9 +40,9 @@ function Details() {
     return (
       <main className="page narrow">
         <h1>Route not found</h1>
-        <p>That route isn’t on this device. Ask for its file, then open it from your routes.</p>
+        <p>That route isn’t on this device. Ask for its file, then open it from your places.</p>
         <Link className="button" href="/app">
-          Your routes
+          Your places
         </Link>
       </main>
     );
@@ -57,9 +52,9 @@ function Details() {
     await saveRoute(next);
     setNote(words);
   };
-  const share = async () => {
+  const send = async () => {
     try {
-      const how = await shareRoute(route);
+      const how = await share(route);
       if (how === "saved") setNote("Saved to your downloads. Send that file to whoever needs the route.");
     } catch {
       setNote("The route couldn't be shared from this browser.");
@@ -72,7 +67,7 @@ function Details() {
       <RouteMap route={route} />
       <div className="panel">
         <Link href="/app" className="back">
-          Your routes
+          Your places
         </Link>
         {editing ? (
           <form
@@ -105,27 +100,9 @@ function Details() {
           Walk this route
         </Link>
         <h2>On the way</h2>
-        <ol className="stops">
-          {stopsOf(route).map((x, i) => (
-            <li key={i}>
-              <span className="when">{at(x.s)}</span>
-              <span>
-                {x.kind === "turn"
-                  ? turnWords(x.angle).replace(/^./, (c) => c.toUpperCase())
-                  : x.kind === "end"
-                    ? `Arrive at ${route.name}`
-                    : `${x.landmark.name}, ${x.landmark.side === "ahead" ? "straight ahead" : `on the ${x.landmark.side}`}`}
-              </span>
-              {x.kind === "landmark" && !demo && (
-                <button type="button" className="plain" onClick={() => void change({ ...route, landmarks: route.landmarks.filter((l) => l.id !== x.landmark.id) }, `${x.landmark.name} removed.`)}>
-                  Remove<span className="sr"> {x.landmark.name}</span>
-                </button>
-              )}
-            </li>
-          ))}
-        </ol>
+        <Stops route={route} onRemove={demo ? undefined : (id, name) => void change({ ...route, landmarks: route.landmarks.filter((l) => l.id !== id) }, `${name} removed.`)} />
         <div className="actions">
-          <button type="button" className="button quiet" onClick={() => void share()}>
+          <button type="button" className="button quiet" onClick={() => void send()}>
             Share route
           </button>
           {!demo && !editing && (

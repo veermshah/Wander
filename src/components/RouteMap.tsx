@@ -1,25 +1,30 @@
 "use client";
 import { useEffect, useRef } from "react";
-import type { Route } from "@/engine/types";
+import { planTo } from "@/engine/plan";
+import type { House, Route } from "@/engine/types";
 
-/** The recorded route from above. Drag to turn it. The same facts are listed as text beside it. */
-export function RouteMap({ route }: { route: Route }) {
+type Scene = import("@/scene/map").MapScene;
+type Kit = typeof import("@/scene/map");
+
+/** A place from above. Drag to turn it. The same facts are listed as text beside it. */
+function Plot({ id, names, build, ready }: { id: string; names: { id: string; name: string }[]; build: (kit: Kit) => import("@/scene/map").Model; ready?: (scene: Scene, kit: Kit) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const signs = useRef(new Map<string, HTMLSpanElement>());
-  // Renaming or removing a landmark should not rebuild the scene.
-  const key = route.id;
-  const latest = useRef(route);
+  const live = useRef<{ scene: Scene; kit: Kit } | null>(null);
+  // Renaming or removing a name should not rebuild the scene.
+  const latest = useRef({ build, ready });
   useEffect(() => {
-    latest.current = route;
-  }, [route]);
+    latest.current = { build, ready };
+    if (live.current) ready?.(live.current.scene, live.current.kit);
+  }, [build, ready]);
   useEffect(() => {
     let gone = false;
-    let scene: import("@/scene/map").MapScene | null = null;
+    let scene: Scene | null = null;
     const resize = () => scene?.resize();
-    void import("@/scene/map").then(({ MapScene }) => {
+    void import("@/scene/map").then((kit) => {
       if (gone) return;
       try {
-        scene = new MapScene(canvas.current!, latest.current, matchMedia("(prefers-reduced-motion: reduce)").matches);
+        scene = new kit.MapScene(canvas.current!, latest.current.build(kit), matchMedia("(prefers-reduced-motion: reduce)").matches);
         scene.onFrame = (list) => {
           for (const l of list) {
             const el = signs.current.get(l.id);
@@ -28,6 +33,8 @@ export function RouteMap({ route }: { route: Route }) {
             el.style.transform = `translate(${l.x.toFixed(1)}px, ${l.y.toFixed(1)}px)`;
           }
         };
+        live.current = { scene, kit };
+        latest.current.ready?.(scene, kit);
         addEventListener("resize", resize);
       } catch (e) {
         console.warn("Map unavailable", e);
@@ -35,15 +42,15 @@ export function RouteMap({ route }: { route: Route }) {
     });
     return () => {
       gone = true;
+      live.current = null;
       removeEventListener("resize", resize);
       scene?.dispose();
     };
-  }, [key]);
-  const all = [{ id: "start", name: `Start: ${route.from}` }, ...route.landmarks, { id: "end", name: route.name }];
+  }, [id]);
   return (
     <div className="live map" aria-hidden="true" data-shown>
       <canvas ref={canvas} />
-      {all.map((l) => (
+      {names.map((l) => (
         <span
           key={l.id}
           className="sign"
@@ -57,4 +64,21 @@ export function RouteMap({ route }: { route: Route }) {
       ))}
     </div>
   );
+}
+
+export function RouteMap({ route }: { route: Route }) {
+  return <Plot id={route.id} names={[{ id: "start", name: `Start: ${route.from}` }, ...route.landmarks, { id: "end", name: route.name }]} build={(kit) => kit.routeModel(route)} />;
+}
+
+/** Every floor of a home, with the way to one room drawn through it. */
+export function HouseMap({ house, from, to }: { house: House; from: string; to: string | null }) {
+  const show = (scene: Scene, kit: Kit) => {
+    const [a, b] = [house.spots.find((s) => s.id === from), house.spots.find((s) => s.id === to)];
+    const plan = a && b && a !== b ? planTo(house, { x: house.x[a.node], y: house.y[a.node], z: house.z[a.node], node: a.node }, b) : null;
+    const key = `${from}>${to}`;
+    if ((scene as { shown?: string }).shown === key) return;
+    (scene as { shown?: string }).shown = key;
+    scene.show(plan ? kit.houseWay(house, plan) : null);
+  };
+  return <Plot id={house.id} names={house.spots} build={(kit) => kit.houseModel(house)} ready={show} />;
 }

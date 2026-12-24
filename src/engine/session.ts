@@ -1,22 +1,29 @@
 /**
- * One outing with Wander: recording a route, following one, or just looking.
+ * One outing with Wander: recording a route or mapping a home, following the
+ * way somewhere, or just looking.
  * It joins the phone (or the practice walker) to the model, the guide and the
  * voice, and publishes a small snapshot for the screen.
  */
 import type { Body } from "./body";
 import { PhoneBody } from "./body";
-import { understand } from "./commands";
+import { closest, understand } from "./commands";
 import { Bearing, Follower, yawAt } from "./follower";
-import { describe, Guide, hazardCue, plural, type Cue } from "./guide";
+import { describe, Guide, hazardCue, plural, type Cue, together } from "./guide";
 import { clamp, median } from "./math";
+import { Pilot } from "./pilot";
 import { PracticeBody } from "./practice";
 import { Recorder } from "./recorder";
 import { Overhead, readWay, Ruler, type Hold, type Way } from "./space";
-import { STRIDE, VIEW, type Landmark, type Route, type Side, type Sight, type Thing } from "./types";
+import { Surveyor } from "./surveyor";
+import { HOME_STRIDE, RISE, STRIDE, TREAD, VIEW, type House, type Landmark, type Route, type Side, type Sight, type Spot, type Thing } from "./types";
 import { vision } from "./vision";
 import { listen, Voice } from "./voice";
+import { uprights, wallAngle } from "./walls";
 
-export type Mode = "walk" | "record" | "look";
+export type Mode = "walk" | "record" | "map" | "look";
+/** Where a walk goes: along a recorded route, or to a spot in a mapped home from wherever they are. */
+export type Goal = { route: Route; from?: "start" | "anywhere" } | { house: House; spot: Spot };
+export type Climb = -1 | 0 | 1;
 
 export type Snapshot = {
   status: "idle" | "loading" | "running" | "arrived" | "stopped" | "error";
@@ -34,6 +41,12 @@ export type Snapshot = {
   /** Steps taken while recording. */
   steps: number;
   landmarks: Landmark[];
+  /** Mapping: rooms named so far, floors walked, and whether they are on stairs right now. */
+  rooms: { id: string; name: string }[];
+  floors: number;
+  climbing: Climb;
+  /** Goes up when the way changes, so the screen redraws it. */
+  plan: number;
   listening: boolean;
 };
 
@@ -47,6 +60,8 @@ export type Live = {
   /** Where the look was taken from, in the walk's own coordinates. */
   x: number;
   z: number;
+  /** Height of the floor being stood on, where it is known. */
+  y: number;
   yaw: number;
   s: number;
   off: number;
@@ -63,7 +78,7 @@ const nameEvery = () => (vision.backend === "webgpu" ? 1300 : 5000);
 
 export class Session {
   readonly voice = new Voice();
-  readonly live: Live = { frame: 0, sight: null, scale: 0.6, hold: { height: 1.3, tilt: 0.15 }, way: null, x: 0, z: 0, yaw: 0, s: 0, off: 0, sure: 0, hazard: null, things: [], thingsAt: 0 };
+  readonly live: Live = { frame: 0, sight: null, scale: 0.6, hold: { height: 1.3, tilt: 0.15 }, way: null, x: 0, z: 0, y: 0, yaw: 0, s: 0, off: 0, sure: 0, hazard: null, things: [], thingsAt: 0 };
   snapshot: Snapshot = {
     status: "idle",
     progress: 0,
@@ -75,6 +90,10 @@ export class Session {
     along: 0,
     steps: 0,
     landmarks: [],
+    rooms: [],
+    floors: 1,
+    climbing: 0,
+    plan: 0,
     listening: false,
   };
   private listeners = new Set<() => void>();
@@ -82,8 +101,10 @@ export class Session {
   private overhead = new Overhead();
   private follower: Follower | null = null;
   private bearing = new Bearing();
-  private guide: Guide | null = null;
+  private guiding: Guide | null = null;
   private recorder: Recorder | null = null;
+  private pilot: Pilot | null = null;
+  private surveyor: Surveyor | null = null;
   private things: (Thing & { d: number })[] = [];
   private thingsAt = -Infinity;
   private naming = false;
@@ -92,6 +113,7 @@ export class Session {
   private going = false;
   private lock: { release(): Promise<void> } | null = null;
   private lastHazard: { at: number; d: number; steps: number; side: Side | null } = { at: -Infinity, d: Infinity, steps: Infinity, side: null };
+  private hazardLooks = 0;
   private known = { name: "", at: -Infinity };
   private n = 0;
   private startedAt = 0;
@@ -99,18 +121,30 @@ export class Session {
   constructor(
     readonly mode: Mode,
     readonly body: Body,
-    readonly route: Route | null = null,
-    from: "start" | "anywhere" = "start",
+    readonly goal: Goal | null = null,
   ) {
-    if (route && mode === "walk") {
-      this.follower = new Follower(route, { from, seed: Math.floor(Math.random() * 1e6) });
-      this.guide = new Guide(route);
+    const seed = Math.floor(Math.random() * 1e6);
+    if (goal && mode === "walk") {
+      if ("house" in goal) this.pilot = new Pilot(goal.house, goal.spot, { seed });
+      else {
+        this.follower = new Follower(goal.route, { from: goal.from, seed });
+        this.guiding = new Guide(goal.route);
+      }
     }
     if (mode === "record") this.recorder = new Recorder();
+    if (mode === "map") this.surveyor = new Surveyor();
     this.voice.onSay = (text, kind) => {
       this.guide?.remember(text);
       this.set({ said: { text, kind, n: ++this.n } });
     };
+  }
+
+  /** The way being followed right now. In a mapped home it changes when they go another way. */
+  get route(): Route | null {
+    return this.pilot ? (this.pilot.plan?.route ?? null) : this.goal && "route" in this.goal ? this.goal.route : null;
+  }
+  private get guide(): Guide | null {
+    return this.pilot?.guide ?? this.guiding;
   }
 
   subscribe = (f: () => void) => {
@@ -146,6 +180,7 @@ export class Session {
     this.startedAt = performance.now();
     this.set({ status: "running", phase: this.guide?.phase ?? "walking" });
     if (this.mode === "record") this.say("info", "Recording. Walk at your normal pace.");
+    if (this.mode === "map") this.say("info", "Mapping. Walk through every room, and name each one when you're standing in it.");
     if (this.mode === "look") this.say("info", "Looking. I'll warn you if something is close.");
     void this.keepAwake();
     document.addEventListener("visibilitychange", this.keepAwake);
@@ -170,7 +205,7 @@ export class Session {
       if (view && !document.hidden) {
         try {
           // Read the sensors at the moment of the picture, not after the model has run.
-          const at = { steps: this.body.steps(), yaw: this.body.yaw(), hold: { height: this.body.height, tilt: this.body.tilt(), roll: this.body.roll() } };
+          const at = { steps: this.body.steps(), yaw: this.body.yaw(), compass: this.body.compass(), hold: { height: this.body.height, tilt: this.body.tilt(), roll: this.body.roll() } };
           const sight = await vision.look(view);
           if (!this.going) return;
           this.take(sight, at);
@@ -200,69 +235,108 @@ export class Session {
   }
 
   private get stride() {
+    if (this.pilot) return this.pilot.stride;
+    if (this.surveyor) return HOME_STRIDE;
     return STRIDE * (this.follower?.paceRatio ?? 1);
   }
+  /** Which way they are climbing right now, as far as the map or their own taps say. */
+  private get climb(): Climb {
+    if (this.pilot) {
+      const flight = this.pilot.guide.stairs(this.pilot.fix.s);
+      return this.pilot.locator.at.onStairs ? (flight && !flight.up ? -1 : 1) : 0;
+    }
+    if (this.follower && this.guiding) {
+      const flight = this.guiding.stairs(this.follower.fix.s);
+      return flight ? (flight.up ? 1 : -1) : 0;
+    }
+    return this.snapshot.climbing;
+  }
 
-  private take(sight: Sight, at: { steps: number; yaw: number; hold: Hold }) {
+  private take(sight: Sight, at: { steps: number; yaw: number; compass: number | null; hold: Hold }) {
     const live = this.live;
     let took = at.steps - this.lastSteps;
     this.lastSteps = at.steps;
     // Without a motion sensor the camera has to find progress on its own, so let the guesses creep.
     if (this.body instanceof PhoneBody && !this.body.moving) took = 0.1;
-    const moved = took * this.stride;
+    const { climb } = this;
+    // A stair is a short step along, whoever is taking it.
+    const moved = took * (climb ? TREAD : this.stride);
     this.walked += moved;
     live.x += Math.sin(at.yaw) * moved;
     live.z -= Math.cos(at.yaw) * moved;
     live.yaw = at.yaw;
     live.hold = at.hold;
-    live.scale = this.ruler.update(sight.depth, at.hold);
+    live.y = this.pilot ? this.pilot.locator.at.y : live.y + climb * took * RISE;
+    live.scale = this.ruler.update(sight.depth, at.hold, climb !== 0);
     live.sight = sight;
     const way = this.overhead.update(readWay(sight.depth, live.scale, at.hold), this.walked, at.yaw);
     live.way = way;
     const now = performance.now();
     const thing = this.inFront(way, now);
 
-    if (this.follower && this.guide && this.route) {
-      this.follower.step(took);
-      const fix = this.follower.see(sight.place);
-      const off = this.bearing.update(at.yaw, yawAt(this.route, fix.s), fix.sure);
-      Object.assign(live, { s: fix.s, off, sure: fix.sure });
-      const cues = this.guide.update({ now, fix, off, stride: this.stride, way, thing });
+    if (this.guide) {
+      let cues: Cue[] = [];
+      if (this.pilot) {
+        this.pilot.step(took, at.yaw);
+        cues = this.pilot.update({ now, place: sight.place, yaw: at.yaw, compass: at.compass, wall: wallAngle(uprights(sight.depth, at.hold)), way, thing });
+        Object.assign(live, { s: this.pilot.fix.s, off: this.pilot.off, sure: this.pilot.fix.sure });
+        if (this.pilot.stuck) {
+          this.halt();
+          this.set({ status: "error", error: `The map has no way from here to ${this.pilot.spot.name}. Map the home again and walk between the two.` });
+          return;
+        }
+      } else if (this.follower && this.route) {
+        this.follower.step(took);
+        const fix = this.follower.see(sight.place);
+        const off = this.bearing.update(at.yaw, yawAt(this.route, fix.s), fix.sure);
+        Object.assign(live, { s: fix.s, off, sure: fix.sure });
+        cues = this.guide.update({ now, fix, off, stride: this.stride, way, thing });
+      }
+      const { s } = live;
+      const length = this.guide.route.length;
       // One voice: the most urgent goes first, and the rest wait for it to finish.
       cues.sort((a, b) => b.rank - a.rank);
       const urgent = cues.filter((c) => c.kind === "stop" || c.kind === "hazard" || c.kind === "arrive");
       const rest = cues.filter((c) => !urgent.includes(c));
       urgent.forEach((c) => this.voice.say(c));
-      if (rest.length) this.voice.say({ ...rest[0], text: rest.map((c) => c.text).join(" ") });
-      const left = Math.max(0, this.route.length - fix.s);
+      if (rest.length) this.voice.say(together(rest));
       const phase = this.guide.phase;
       this.set({
         phase,
-        stepsLeft: phase === "arrived" ? 0 : this.guide.steps(left, this.stride),
-        along: phase === "arrived" ? 1 : clamp(fix.s / this.route.length, 0, 1),
-        next: phase === "walking" ? this.guide.ahead(fix.s, this.stride) : phase === "arrived" ? "" : phase === "lost" ? "Stand still and turn slowly." : "Looking for the route.",
+        plan: this.pilot?.plans ?? 0,
+        stepsLeft: phase === "arrived" ? 0 : this.guide.count(s, length, this.stride),
+        along: phase === "arrived" ? 1 : clamp(s / length, 0, 1),
+        next: phase === "walking" ? this.guide.ahead(s, this.stride) : phase === "arrived" ? "" : phase === "lost" ? "Stand still and turn slowly." : this.pilot ? "Working out where you are." : "Looking for the route.",
         ...(phase === "arrived" ? { status: "arrived" as const } : {}),
       });
       if (phase === "arrived") this.halt();
     } else {
       const last = this.lastHazard;
-      const cue = hazardCue(way, this.stride, thing, false, last.side);
-      if (cue && ((cue.d < last.d * 0.55 && cue.steps < last.steps) || now - last.at > 9000)) {
+      const cue = climb ? null : hazardCue(way, this.stride, thing, false, last.side);
+      this.hazardLooks = cue ? this.hazardLooks + 1 : 0;
+      if (cue && this.hazardLooks > (cue.d < 0.9 ? 1 : 2) && ((cue.d < last.d * 0.55 && cue.steps < last.steps) || now - last.at > 9000)) {
         this.lastHazard = { at: now, d: cue.d, steps: cue.steps, side: cue.side ?? last.side };
         this.voice.say({ kind: "hazard", text: cue.text, rank: 4 });
       }
       if (!cue && now - this.lastHazard.at > 2500) this.lastHazard = { at: -Infinity, d: Infinity, steps: Infinity, side: null };
-      if (this.recorder) {
+      const writer = this.recorder ?? this.surveyor;
+      if (writer) {
         if (this.body instanceof PhoneBody && !this.body.moving && now - this.startedAt > 3500) {
           this.halt();
-          this.set({ status: "error", error: "Wander can't feel your steps, so it can't measure the route. Record on a phone, and allow motion access when it asks." });
+          this.set({ status: "error", error: "Wander can't feel your steps, so it can't measure the way. Use a phone, and allow motion access when it asks." });
           return;
         }
+      }
+      if (this.recorder) {
         this.recorder.add(sight, at.steps, at.yaw, live.scale, at.hold);
         this.set({ steps: Math.round(this.recorder.distance / STRIDE), landmarks: [...this.recorder.landmarks] });
       }
+      if (this.surveyor) {
+        this.surveyor.add(sight, { steps: at.steps, yaw: at.yaw, compass: at.compass, scale: live.scale, hold: at.hold, sharp: this.ruler.stale < 4 });
+        this.publish();
+      }
     }
-    const danger = hazardCue(way, this.stride, thing, false);
+    const danger = climb ? null : hazardCue(way, this.stride, thing, false);
     live.hazard = danger && !way.wall ? { d: danger.d, head: way.head < way.centre } : null;
     if (live.hazard) this.voice.tick(live.hazard.d, way.left > way.right + 0.4 ? 0.7 : way.right > way.left + 0.4 ? -0.7 : 0);
     live.frame++;
@@ -321,8 +395,12 @@ export class Session {
   /* ------------------------------------------------------- things to ask */
 
   where() {
-    if (this.guide && this.follower) this.say("info", this.guide.where({ fix: this.follower.fix, stride: this.stride }), 3);
-    else if (this.recorder) this.say("info", `${plural(Math.round(this.recorder.distance / STRIDE), "step")} recorded.`, 3);
+    if (this.pilot) this.say("info", this.pilot.guide.where({ fix: this.pilot.fix, stride: this.stride, here: this.pilot.here }), 3);
+    else if (this.guide && this.follower) this.say("info", this.guide.where({ fix: this.follower.fix, stride: this.stride }), 3);
+    else if (this.surveyor) {
+      const { rooms, floors, steps } = this.snapshot;
+      this.say("info", `${plural(steps, "step")} mapped, ${plural(floors, "floor")}. ${rooms.length ? `Named so far: ${rooms.map((r) => r.name).join(", ")}.` : "No rooms named yet."}`, 3);
+    } else if (this.recorder) this.say("info", `${plural(Math.round(this.recorder.distance / STRIDE), "step")} recorded.`, 3);
   }
   async ahead() {
     const view = this.body.view();
@@ -362,20 +440,69 @@ export class Session {
     }
     this.set({ listening: false });
     if (!heard) return this.say("info", "I didn't hear anything.", 3);
-    const c = understand(heard);
+    const c = understand(heard, this.goal && "house" in this.goal ? this.goal.house.spots : []);
     if (c.kind === "where") this.where();
     else if (c.kind === "ahead") void this.ahead();
     else if (c.kind === "repeat") this.repeat();
     else if (c.kind === "stop") this.stop();
+    else if (c.kind === "go" && this.pilot) this.redirect(c.place);
+    else if (c.kind === "stairs" && (this.recorder || this.surveyor)) this.stairs(c.way);
     else if (c.kind === "mark" && this.recorder) this.mark(c.name, "ahead");
-    else this.say("info", this.recorder ? "Say “this is the elevator” to name a spot, or “stop”." : "You can say: where am I, what's ahead, repeat, or stop.", 3);
+    else if (c.kind === "mark" && this.surveyor) this.room(c.name);
+    else if (c.kind === "back" && this.surveyor) {
+      const spot = closest(c.name, this.snapshot.rooms);
+      if (spot) this.backAt(spot.id);
+      else this.say("info", `I don't have a room called ${c.name} yet.`, 3);
+    } else this.say("info", this.help, 3);
+  }
+  private get help() {
+    if (this.surveyor) return "You can say: this is the kitchen, going upstairs, end of stairs, I'm back at the front door, or stop.";
+    if (this.recorder) return "Say “this is the elevator” to name a spot, or “stop”.";
+    return `You can say: ${this.pilot ? "take me to, then a room, " : ""}where am I, what's ahead, repeat, or stop.`;
+  }
+  /** Change of mind partway: go to another room from here. */
+  redirect(spot: Spot) {
+    if (!this.pilot) return;
+    this.pilot.to(spot);
+    if (this.body instanceof PracticeBody) this.body.walkTo(spot.name);
+    this.set({ plan: this.pilot.plans });
+  }
+  /** The room being walked to, which a spoken request can change. */
+  get destination() {
+    return this.pilot?.spot.name ?? (this.goal && "route" in this.goal ? this.goal.route.name : "");
   }
 
   /* ----------------------------------------------------------- recording */
 
   /** Remember this spot now; it can be named while walking on. */
   get here() {
-    return this.recorder?.distance ?? 0;
+    return this.recorder?.distance ?? this.surveyor?.here ?? 0;
+  }
+  /** Tapped at the first stair, and again with 0 on the next floor: the camera can't be trusted to notice a drop. */
+  stairs(way: Climb) {
+    if (way === this.snapshot.climbing) return;
+    (this.recorder ?? this.surveyor)?.stairs(way);
+    this.set({ climbing: way });
+    this.say("info", way ? `Stairs ${way > 0 ? "up" : "down"}. Take one stair per step, and tell me at the ${way > 0 ? "top" : "bottom"}.` : "Off the stairs.", 3);
+  }
+  private publish() {
+    const p = this.surveyor!.progress;
+    this.set({ steps: p.steps, floors: p.floors, rooms: p.spots });
+  }
+  /** Name the room they are in, or were in when `view` was taken. */
+  room(name: string, view?: number) {
+    const clean = name.trim().slice(0, 80);
+    if (!this.surveyor || !clean) return;
+    this.surveyor.name(clean[0].toUpperCase() + clean.slice(1), view);
+    this.publish();
+    this.say("info", `${clean} saved.`);
+  }
+  backAt(id: string) {
+    const name = this.surveyor?.back(id);
+    if (name) this.say("info", `Back at ${name}. That helps line up the map.`);
+  }
+  finishHouse(name: string): House {
+    return this.surveyor!.finish(name.trim().slice(0, 80) || "Home", this.body.kind === "practice");
   }
   mark(name: string, side: Side, s?: number) {
     if (!this.recorder || !name.trim()) return;

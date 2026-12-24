@@ -16,7 +16,7 @@ export default function Page() {
 function Look() {
   const practice = useSearchParams().has("practice");
   const [attempt, setAttempt] = useState(0);
-  const { session, snapshot } = useSession({ mode: "look", practice, route: null, attempt });
+  const { session, snapshot } = useSession({ mode: "look", practice, attempt });
   const heading = useRef<HTMLHeadingElement>(null);
   const { status } = snapshot;
   const over = status === "stopped" || status === "error";
@@ -26,10 +26,10 @@ function Look() {
   if (!session) return <main className="page narrow" aria-busy="true" />;
   return (
     <main className="outing" data-status={status}>
-      <LiveView key={attempt} session={session} route={null} inset={practice ? "Practice camera" : "Camera"} />
+      <LiveView key={attempt} session={session} inset={practice ? "Practice camera" : "Camera"} />
       <div className="panel">
         <Link href="/app" className="back">
-          Your routes
+          Your places
         </Link>
         {(status === "idle" || status === "loading") && (
           <>
