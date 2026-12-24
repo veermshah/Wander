@@ -29,7 +29,7 @@ async function keepPage(cache, url) {
 const seen = new Set();
 /** Scripts name the scripts they load later, so follow those names too. */
 async function keepParts(cache, text) {
-  const parts = (text.match(/static\/(?:chunks|media)\/[^"'\\\s)?]+\.(?:js|css|woff2)/g) || []).map((p) => "/_next/" + p).filter((p) => !seen.has(p) && seen.add(p));
+  const parts = (text.match(/static\/(?:[\w-]+\/)*(?:chunks|media)\/[^"'\\\s)?]+\.(?:js|css|woff2)/g) || []).map((p) => "/_next/" + p).filter((p) => !seen.has(p) && seen.add(p));
   await Promise.allSettled(
     parts.map(async (p) => {
       let res = await cache.match(p);

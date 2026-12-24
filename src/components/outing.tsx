@@ -46,7 +46,7 @@ export function Loading({ progress }: { progress: number }) {
       <div className="bar" aria-hidden="true">
         <span style={{ transform: `scaleX(${Math.max(0.02, progress)})` }} />
       </div>
-      <p className="hint">The first time, your browser downloads about 50 MB. After that it starts straight away, even with no signal.</p>
+      <p className="hint">The first time, your browser downloads about 55 MB. After that it starts straight away, even with no signal.</p>
     </div>
   );
 }
