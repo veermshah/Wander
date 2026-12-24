@@ -19,6 +19,7 @@ class Vision {
       onProgress(this.progress);
     }
     this.loading ??= (async () => {
+      let rewind = () => {};
       this.worker = new Worker(new URL("./vision.worker.ts", import.meta.url), {
         type: "module",
         // ?cpu on any page forces the no-GPU path, for testing.
@@ -36,10 +37,22 @@ class Vision {
         for (const p of this.pending.values()) p.reject(new Error(e.message || "The vision worker stopped"));
         this.pending.clear();
       };
-      const info = (await this.ask({ kind: "load" }, [], (p) => {
-        this.progress = p;
-        this.listeners.forEach((l) => l(p));
-      })) as { backend: string };
+      // Nobody should be left standing in a lobby with a frozen loading bar.
+      let watch: ReturnType<typeof setTimeout> | undefined;
+      const info = (await Promise.race([
+        this.ask({ kind: "load" }, [], (p) => {
+          this.progress = p;
+          this.listeners.forEach((l) => l(p));
+          rewind();
+        }),
+        new Promise((_, reject) => {
+          rewind = () => {
+            clearTimeout(watch);
+            watch = setTimeout(() => reject(new Error("Wander couldn't finish loading. Check your connection, then start again.")), 45_000);
+          };
+          rewind();
+        }),
+      ]).finally(() => clearTimeout(watch))) as { backend: string };
       this.backend = info.backend;
       this.ready = true;
     })().catch((e) => {

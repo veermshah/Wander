@@ -31,7 +31,38 @@ async function fetchModel(path: string, progress?: (part: number) => void): Prom
     progress?.(1);
     return new Uint8Array(await hit.arrayBuffer());
   }
-  const res = await fetch(path);
+  let bytes: Uint8Array | null = null;
+  for (let tries = 1; !bytes; tries++) {
+    bytes = await download(path, progress).catch((e) => {
+      if (tries === 3) throw e;
+      return null;
+    });
+  }
+  await cache?.put(path, new Response(bytes as BodyInit, { headers: { "content-type": "application/octet-stream" } })).catch(() => {});
+  progress?.(1);
+  return bytes;
+}
+
+/** Building Wi-Fi often stalls without failing, so give up when nothing has arrived for a while. */
+const STALL = 12_000;
+
+async function download(path: string, progress?: (part: number) => void): Promise<Uint8Array> {
+  const stop = new AbortController();
+  let timer = setTimeout(() => stop.abort(), STALL);
+  try {
+    return await receive(path, stop.signal, progress, () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => stop.abort(), STALL);
+    });
+  } catch {
+    throw new Error("The download stopped partway. Check your connection, then start again.");
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function receive(path: string, signal: AbortSignal, progress: ((part: number) => void) | undefined, alive: () => void) {
+  const res = await fetch(path, { signal });
   if (!res.ok || !res.body) throw new Error(`Could not download ${path} (${res.status})`);
   const total = Number(res.headers.get("content-length")) || 31_000_000;
   const parts: Uint8Array[] = [];
@@ -40,6 +71,7 @@ async function fetchModel(path: string, progress?: (part: number) => void): Prom
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
+    alive();
     parts.push(value);
     got += value.length;
     progress?.(Math.min(0.99, got / total));
@@ -50,8 +82,6 @@ async function fetchModel(path: string, progress?: (part: number) => void): Prom
     bytes.set(p, o);
     o += p.length;
   }
-  await cache?.put(path, new Response(bytes, { headers: { "content-type": "application/octet-stream" } })).catch(() => {});
-  progress?.(1);
   return bytes;
 }
 
