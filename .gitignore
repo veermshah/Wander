@@ -11,3 +11,16 @@ next-env.d.ts
 public/ort/
 .shots/
 .claude/
+# the scan builder's downloads and working files
+builder/.venv/
+builder/.tools/
+builder/.models/
+builder/.work/
+__pycache__/
+# the iPhone app's build products and the network converter's Python packages
+ios/convert/.venv/
+ios/WanderKit/.build/
+ios/build/
+*.xcuserstate
+xcuserdata/
+builder/target/
