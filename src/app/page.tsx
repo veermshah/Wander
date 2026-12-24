@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { Mark } from "@/components/Mark";
 import { Said } from "@/components/Said";
@@ -59,7 +60,7 @@ export default function Home() {
           <section data-chapter className="chapter">
             <div>
               <h2>Map a whole home, stairs and all.</h2>
-              <p>Walk through every room and name it. Wander joins the rooms into one map, floor by floor. After that, start anywhere, ask for a room, and it works out where you are and how to get there.</p>
+              <p>Walk through every room and name it. Wander notices the stairs by itself and joins the rooms into one map, floor by floor. After that, start anywhere, ask for a room, and it works out where you are and how to get there.</p>
               <Said>Slow down. Turn left, then stairs going down, about 15.</Said>
             </div>
           </section>
@@ -81,7 +82,7 @@ export default function Home() {
           <section data-chapter className="chapter last">
             <div>
               <h2>Then you’re there, and nobody had to take you.</h2>
-              <p>It all runs on the phone. Camera pictures are never saved and never leave it.</p>
+              <p>Being guided runs on the phone. Pictures leave it only if you sign in and scan a home into your own account.</p>
               <Said>You’ve arrived. Room 3B.</Said>
               <div className="actions">
                 <Link className="button" href="/app/walk?practice=1">
@@ -100,17 +101,30 @@ export default function Home() {
           <ol>
             <li>
               <h3>Map or record</h3>
-              <p>For a home, walk through every room with the phone at chest height and name each one. For one walk in a bigger building, record just that route. Tap a button at the start and end of any stairs.</p>
+              <p>For a home, walk through every room with the phone at chest height and name each one. For one walk in a bigger building, record just that route. Stairs are noticed for you.</p>
             </li>
             <li>
               <h3>Share</h3>
-              <p>A route or a home is one small file. Send it by message or AirDrop, or hand over the phone. There is no account and nothing is uploaded.</p>
+              <p>A route or a home is one small file. Send it by message or AirDrop, or hand over the phone. It needs no account, and nothing is uploaded.</p>
             </li>
             <li>
               <h3>Follow</h3>
               <p>Hang the phone on a lanyard or hold it with the camera facing ahead. Wander counts down to each turn in your own steps. Ask it “where am I?” or “what’s ahead?” at any point.</p>
             </li>
           </ol>
+        </section>
+
+        <section id="scan" className="block scan">
+          <div>
+            <h2>Scan it with an iPhone. Walk around it on a laptop.</h2>
+            <p>The iPhone app maps a home in 3D as you walk through it, using the depth sensor in Pro iPhones. Sign in on a laptop with the same account and the house is there to walk around, with W, A, S and D to move and the mouse to look.</p>
+            <p>It suits a relative or a mobility teacher who wants to learn a place before describing it. The same scan lets the phone work out where it is from what it sees, which in simulated tests was about ten times closer than with a map made in the browser.</p>
+            <p>The app isn’t in the App Store yet. For now you <a href={`${REPO}#the-iphone-app`}>build it from the code</a>, with a Mac to turn scans into walkthroughs.</p>
+          </div>
+          <figure>
+            <Image src="/walkthrough.jpg" width={1440} height={860} sizes="(max-width: 60rem) 100vw, 58vw" alt="A hallway seen at eye level, with a map of the floor, a list of rooms, and labels on the door, a picture and a box." />
+            <figcaption>The practice house, scanned and rebuilt.</figcaption>
+          </figure>
         </section>
 
         <section className="block who">
@@ -139,9 +153,9 @@ export default function Home() {
           <h2>What it can’t do</h2>
           <ul>
             <li>It does not replace a cane, a guide dog or your own judgment. Use it alongside them.</li>
-            <li>It cannot see a drop. It tells you about stairs only because someone marked them on the map, and it can be a step or two out, so find the edge with your cane or foot. It also misses curbs, wet floors and clear glass.</li>
+            <li>It can miss a drop. In the browser it can’t see one at all, and knows about stairs only from the map. The iPhone app does look for them, but sees stairs going down from only about five feet away. Always find the edge with your cane or foot. Both miss curbs, wet floors and clear glass.</li>
             <li>It only knows places that someone has walked through. In a mapped home it can find a way between any two rooms, but not through a door nobody went through.</li>
-            <li>So far it has been tested in a simulated building, not with travellers in real ones. Try any new route with someone beside you first.</li>
+            <li>So far it has been tested in simulated buildings, not with travelers in real ones. Try any new route with someone beside you first.</li>
           </ul>
         </section>
       </main>
