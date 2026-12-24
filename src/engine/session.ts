@@ -9,6 +9,7 @@ import { PhoneBody } from "./body";
 import { closest, understand } from "./commands";
 import { Bearing, Follower, yawAt } from "./follower";
 import { describe, Guide, hazardCue, plural, type Cue, together } from "./guide";
+import { StairSense, type Climb } from "./climb";
 import { clamp, median } from "./math";
 import { Pilot } from "./pilot";
 import { PracticeBody } from "./practice";
@@ -19,11 +20,11 @@ import { HOME_STRIDE, RISE, STRIDE, TREAD, VIEW, type House, type Landmark, type
 import { vision } from "./vision";
 import { listen, Voice } from "./voice";
 import { uprights, wallAngle } from "./walls";
+import { FLAT } from "./words";
 
 export type Mode = "walk" | "record" | "map" | "look";
 /** Where a walk goes: along a recorded route, or to a spot in a mapped home from wherever they are. */
 export type Goal = { route: Route; from?: "start" | "anywhere" } | { house: House; spot: Spot };
-export type Climb = -1 | 0 | 1;
 
 export type Snapshot = {
   status: "idle" | "loading" | "running" | "arrived" | "stopped" | "error";
@@ -45,6 +46,8 @@ export type Snapshot = {
   rooms: { id: string; name: string }[];
   floors: number;
   climbing: Climb;
+  /** The way the last stairs went. */
+  climbed: Climb;
   /** Goes up when the way changes, so the screen redraws it. */
   plan: number;
   listening: boolean;
@@ -93,12 +96,15 @@ export class Session {
     rooms: [],
     floors: 1,
     climbing: 0,
+    climbed: 0,
     plan: 0,
     listening: false,
   };
   private listeners = new Set<() => void>();
   private ruler = new Ruler();
   private overhead = new Overhead();
+  private sense = new StairSense();
+  private climbFrom = 0;
   private follower: Follower | null = null;
   private bearing = new Bearing();
   private guiding: Guide | null = null;
@@ -258,6 +264,9 @@ export class Session {
     this.lastSteps = at.steps;
     // Without a motion sensor the camera has to find progress on its own, so let the guesses creep.
     if (this.body instanceof PhoneBody && !this.body.moving) took = 0.1;
+    const writer = this.recorder ?? this.surveyor;
+    const change = writer && this.sense.update(sight.depth, at.hold, at.steps);
+    if (change) this.stairs(change.way, change.at);
     const { climb } = this;
     // A stair is a short step along, whoever is taking it.
     const moved = took * (climb ? TREAD : this.stride);
@@ -319,7 +328,6 @@ export class Session {
         this.voice.say({ kind: "hazard", text: cue.text, rank: 4 });
       }
       if (!cue && now - this.lastHazard.at > 2500) this.lastHazard = { at: -Infinity, d: Infinity, steps: Infinity, side: null };
-      const writer = this.recorder ?? this.surveyor;
       if (writer) {
         if (this.body instanceof PhoneBody && !this.body.moving && now - this.startedAt > 3500) {
           this.halt();
@@ -387,7 +395,7 @@ export class Session {
       if (now - this.known.at < 6000) return this.known.name;
     }
     if (now - this.thingsAt > 3000 || way.centre < 1.1) return null;
-    const t = this.things.find((x) => Math.abs(x.x + x.w / 2 - 0.5) < 0.2 + x.w / 2 && Math.abs(x.d - way.centre) < 1.1);
+    const t = this.things.find((x) => x.matters && x.score > 0.5 && !FLAT.has(x.name) && Math.abs(x.x + x.w / 2 - 0.5) < 0.2 + x.w / 2 && Math.abs(x.d - way.centre) < 1.1);
     if (t) this.known = { name: t.name, at: now };
     return t?.name ?? null;
   }
@@ -416,7 +424,8 @@ export class Session {
         this.naming = false;
       }
     }
-    const list = this.things.map((t) => {
+    // What could be in the way comes first, then furniture, then small things.
+    const list = [...this.things].sort((a, b) => b.matters - a.matters || a.d - b.d).map((t) => {
         const x = t.x + t.w / 2;
         return { name: t.name, d: t.d, side: x < 0.36 ? "on the left" : x > 0.64 ? "on the right" : "ahead" };
       });
@@ -446,7 +455,10 @@ export class Session {
     else if (c.kind === "repeat") this.repeat();
     else if (c.kind === "stop") this.stop();
     else if (c.kind === "go" && this.pilot) this.redirect(c.place);
-    else if (c.kind === "stairs" && (this.recorder || this.surveyor)) this.stairs(c.way);
+    else if (c.kind === "stairs" && (this.recorder || this.surveyor)) {
+      this.sense.set(c.way, this.lastSteps);
+      this.stairs(c.way, this.lastSteps);
+    }
     else if (c.kind === "mark" && this.recorder) this.mark(c.name, "ahead");
     else if (c.kind === "mark" && this.surveyor) this.room(c.name);
     else if (c.kind === "back" && this.surveyor) {
@@ -478,12 +490,24 @@ export class Session {
   get here() {
     return this.recorder?.distance ?? this.surveyor?.here ?? 0;
   }
-  /** Tapped at the first stair, and again with 0 on the next floor: the camera can't be trusted to notice a drop. */
-  stairs(way: Climb) {
+  /** The camera noticed stairs, or they said so. `at` is the step count where it began. */
+  private stairs(way: Climb, at: number) {
     if (way === this.snapshot.climbing) return;
-    (this.recorder ?? this.surveyor)?.stairs(way);
+    // Noticed late, so catch the height up.
+    this.live.y += (way || -this.snapshot.climbing) * Math.max(0, this.lastSteps - at) * RISE;
+    (this.recorder ?? this.surveyor)?.stairs(way, at);
+    if (way) this.climbFrom = at;
     this.set({ climbing: way });
-    this.say("info", way ? `Stairs ${way > 0 ? "up" : "down"}. Take one stair per step, and tell me at the ${way > 0 ? "top" : "bottom"}.` : "Off the stairs.", 3);
+    this.say("info", way ? `Stairs going ${way > 0 ? "up" : "down"}. Take one stair per step.` : `${this.snapshot.climbed > 0 ? "Top" : "Bottom"} of the stairs.`, 3);
+    if (way) this.set({ climbed: way });
+  }
+  /** The camera got it wrong: they have been on a level floor all along. */
+  notStairs() {
+    this.sense.set(0, this.lastSteps);
+    this.surveyor?.stairs(0, this.climbFrom);
+    this.recorder?.level();
+    this.set({ climbing: 0 });
+    this.say("info", "All right, no stairs.", 3);
   }
   private publish() {
     const p = this.surveyor!.progress;

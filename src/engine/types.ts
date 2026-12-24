@@ -11,7 +11,7 @@ export type Sight = {
   ms: number;
 };
 
-export type Thing = { name: string; score: number; /** 0-1 across the frame */ x: number; y: number; w: number; h: number };
+export type Thing = { name: string; score: number; /** 2 can be in the way, 1 is furniture, 0 is only worth saying when asked */ matters: 0 | 1 | 2; /** 0-1 across the frame */ x: number; y: number; w: number; h: number };
 
 export type Side = "left" | "right" | "ahead";
 

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { LiveView } from "@/components/LiveView";
-import { Loading, OnStairs, StairKeys, Steering, useSession } from "@/components/outing";
+import { Loading, OnStairs, Steering, useSession } from "@/components/outing";
 import { saveRoute } from "@/engine/store";
 import type { Side } from "@/engine/types";
 
@@ -77,7 +77,7 @@ function Record() {
           <>
             <h1>Record a route</h1>
             <p>
-              Do this with someone who knows the way. Hold the phone upright at chest height with the camera facing ahead, and walk at a normal pace down the middle of the hallway. At stairs, tap Stairs up or Stairs down before the first one. Pick a time when the lights are on and it isn’t crowded.
+              Do this with someone who knows the way. Hold the phone upright at chest height with the camera facing ahead, and walk at a normal pace down the middle of the hallway. Stairs are noticed for you if you keep the phone there and take one stair per step. Pick a time when the lights are on and it isn’t crowded.
             </p>
             {status === "idle" ? (
               <button type="button" className="button big" onClick={() => session.begin()}>
@@ -101,7 +101,6 @@ function Record() {
                 <button type="button" className="wide" onClick={() => setSpot(session.here)}>
                   Name this spot
                 </button>
-                <StairKeys session={session} />
                 <button type="button" className="stop" onClick={() => session.stop()}>
                   Finish
                 </button>

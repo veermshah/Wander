@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { LiveView } from "@/components/LiveView";
-import { Loading, OnStairs, StairKeys, Steering, useSession } from "@/components/outing";
+import { Loading, OnStairs, Steering, useSession } from "@/components/outing";
 import { saveHouse } from "@/engine/store";
 import { canListen } from "@/engine/voice";
 
@@ -86,7 +86,7 @@ function MapHome() {
             <p>Hold the phone upright at chest height with the camera facing ahead, and walk through every room at a normal pace. Wander works out how the rooms join up, then guides you between any of them.</p>
             <ul className="tips">
               <li>Name each room while you’re standing in it.</li>
-              <li>Tap Stairs up or Stairs down before the first stair, and tap again when you’re off them.</li>
+              <li>Stairs are noticed for you. Keep the phone at chest height and take one stair per step.</li>
               <li>Come back through rooms you’ve already named. Each time you do, the map gets straighter.</li>
             </ul>
             {status === "idle" ? (
@@ -162,7 +162,6 @@ function MapHome() {
                 <button type="button" className="wide" onClick={() => setView(session.here)}>
                   Name this room
                 </button>
-                <StairKeys session={session} />
                 {rooms.length > 0 && (
                   <button type="button" className={canListen() ? undefined : "full"} onClick={() => setReturning(true)}>
                     I’m back in…

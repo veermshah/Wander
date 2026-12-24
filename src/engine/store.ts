@@ -1,4 +1,4 @@
-/** Routes and homes live in this browser. Sharing makes a file; nothing is uploaded. */
+/** Routes and homes mapped here live in this browser. Sharing makes a file; nothing is uploaded. */
 import { del, get, keys, set } from "idb-keyval";
 import { PLACE, type House, type Route, type Stairs } from "./types";
 

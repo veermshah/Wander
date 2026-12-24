@@ -84,9 +84,10 @@ export class Surveyor {
     return true;
   }
 
-  /** Call with the way they go at the first step, and with 0 on reaching the next floor. */
-  stairs(way: -1 | 0 | 1) {
+  /** Call with the way they go, and with 0 on reaching the next floor. `from` is the step count it began at, when that is only known later. */
+  stairs(way: -1 | 0 | 1, from = Infinity) {
     this.going = way;
+    for (let i = this.trail.length - 1; i >= 0 && this.trail[i].steps >= from - this.first; i--) this.trail[i].stairs = way;
   }
   /** The latest view, to name once there is time to type. */
   get here() {

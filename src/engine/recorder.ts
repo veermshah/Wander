@@ -78,14 +78,19 @@ export class Recorder {
     return l;
   }
 
-  /** Call with the way they go at the first step, and with 0 on reaching the end. */
-  stairs(way: -1 | 0 | 1) {
+  /** Call with the way they go, and with 0 on reaching the end. `from` is the step count it began at, when that is only known later. */
+  stairs(way: -1 | 0 | 1, from = Infinity) {
+    const s = clamp(from * STRIDE, 0, this.distance);
     const last = this.flights[this.flights.length - 1];
-    if (way) this.flights.push({ s: this.distance, end: Infinity, up: way > 0, steps: 0 });
-    else if (last) {
-      last.end = Math.max(last.s + STRIDE, this.distance);
+    if (last?.end === Infinity) {
+      last.end = Math.max(last.s + STRIDE, s);
       last.steps = Math.max(1, Math.round((last.end - last.s) / STRIDE));
     }
+    if (way) this.flights.push({ s: Math.max(s, last?.end ?? 0), end: Infinity, up: way > 0, steps: 0 });
+  }
+  /** It wasn't stairs after all. */
+  level() {
+    if (this.flights[this.flights.length - 1]?.end === Infinity) this.flights.pop();
   }
 
   get count() {

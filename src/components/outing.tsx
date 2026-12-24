@@ -3,10 +3,11 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { PhoneBody, type Body } from "@/engine/body";
 import { mappingTrack, PracticeBody, roomTrack } from "@/engine/practice";
-import { Session, type Climb, type Goal, type Mode, type Snapshot } from "@/engine/session";
+import type { Climb } from "@/engine/climb";
+import { Session, type Goal, type Mode, type Snapshot } from "@/engine/session";
 import { phoneHeight, settings as saved } from "@/engine/settings";
 
-const EMPTY: Snapshot = { status: "idle", progress: 0, error: null, said: null, phase: "finding", next: "", stepsLeft: 0, along: 0, steps: 0, landmarks: [], rooms: [], floors: 1, climbing: 0, plan: 0, listening: false };
+const EMPTY: Snapshot = { status: "idle", progress: 0, error: null, said: null, phase: "finding", next: "", stepsLeft: 0, along: 0, steps: 0, landmarks: [], rooms: [], floors: 1, climbing: 0, climbed: 0, plan: 0, listening: false };
 
 export type Outing = { mode: Mode; practice: boolean; goal?: Goal | null; attempt: number };
 
@@ -52,7 +53,7 @@ export function Loading({ progress }: { progress: number }) {
       <div className="bar" aria-hidden="true">
         <span style={{ transform: `scaleX(${Math.max(0.02, progress)})` }} />
       </div>
-      <p className="hint">The first time, your browser downloads about 55 MB. After that it starts straight away, even with no signal.</p>
+      <p className="hint">The first time, your browser downloads about 80 MB. After that it starts straight away, even with no signal.</p>
     </div>
   );
 }
@@ -67,26 +68,13 @@ export function Caption({ snapshot, reader }: { snapshot: Snapshot; reader: bool
   );
 }
 
-/** Marking stairs by hand: the camera can't be trusted to notice a drop. */
-export function StairKeys({ session }: { session: Session }) {
-  const tap = (way: Climb) => () => session.stairs(way);
-  return (
-    <>
-      <button type="button" onClick={tap(1)}>
-        Stairs up
-      </button>
-      <button type="button" onClick={tap(-1)}>
-        Stairs down
-      </button>
-    </>
-  );
-}
+/** Shown by itself when the camera notices stairs. The button is only for when it is wrong. */
 export function OnStairs({ session, climbing }: { session: Session; climbing: Climb }) {
   return (
     <div className="keys">
-      <p className="next">{climbing > 0 ? "Going up. Tap when you’re standing on the top floor." : "Going down. Tap when you’re standing on the lower floor."}</p>
-      <button type="button" className="wide" onClick={() => session.stairs(0)}>
-        End of the stairs
+      <p className="next">{climbing > 0 ? "Going up the stairs. Take one stair per step." : "Going down the stairs. Take one stair per step."}</p>
+      <button type="button" className="wide" onClick={() => session.notStairs()}>
+        These aren’t stairs
       </button>
     </div>
   );

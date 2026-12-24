@@ -3,6 +3,7 @@
 import type * as Ort from "onnxruntime-web";
 import { poolPatches } from "./place";
 import { VIEW, type Sight, type Thing } from "./types";
+import { WORDS } from "./words";
 
 type Request =
   | { id: number; kind: "load" }
@@ -157,16 +158,39 @@ const USEFUL = new Set("person,bicycle,bench,cat,dog,backpack,umbrella,handbag,s
 const SIZE = 640;
 let bigCanvas: OffscreenCanvas | null = null;
 
+/** The one that knows 365 kinds of things needs a phone with room for it. The small one knows 80, and runs on anything. */
+const MANY = "/models/wander-things-f16.onnx";
+let many = false;
+/** Left in the cache while the big one loads. Finding it later means the page died trying, so don't try again. */
+const TRYING = "/models/trying";
+
 async function loadObjects(progress?: (part: number) => void) {
   if (objects) return objects;
   const gpu = backend === "webgpu" && half;
-  const model = await fetchModel(gpu ? "/models/wander-objects-f16.onnx" : "/models/wander-objects-q8.onnx", progress);
-  objects = await ort.InferenceSession.create(model, { executionProviders: [gpu ? "webgpu" : "wasm"], logSeverityLevel: 3 });
-  if (gpu) {
-    const out = await objects.run({ [objects.inputNames[0]]: new ort.Tensor("float32", new Float32Array(3 * SIZE * SIZE), [1, 3, SIZE, SIZE]) });
-    for (const o of Object.values(out)) o.dispose?.();
+  const start = async (path: string) => {
+    const model = await fetchModel(path, progress);
+    const session = await ort.InferenceSession.create(model, { executionProviders: [gpu ? "webgpu" : "wasm"], logSeverityLevel: 3 });
+    if (gpu) {
+      const out = await session.run({ [session.inputNames[0]]: new ort.Tensor("float32", new Float32Array(3 * SIZE * SIZE), [1, 3, SIZE, SIZE]) });
+      for (const o of Object.values(out)) o.dispose?.();
+    }
+    return session;
+  };
+  const cache = await caches.open(CACHE).catch(() => null);
+  if (gpu && !(await cache?.match(TRYING))) {
+    await cache?.put(TRYING, new Response("")).catch(() => {});
+    try {
+      objects = await start(MANY);
+      many = true;
+      // It can also run out of room a little later, once everything is going.
+      setTimeout(() => void cache?.delete(TRYING), 15_000);
+      void cache?.delete("/models/wander-objects-f16.onnx");
+      return objects;
+    } catch (error) {
+      console.warn("Using the smaller object network", error);
+    }
   }
-  return objects;
+  return (objects = await start(gpu ? "/models/wander-objects-f16.onnx" : "/models/wander-objects-q8.onnx"));
 }
 
 async function name(frame: ImageBitmap): Promise<Thing[]> {
@@ -187,19 +211,29 @@ async function name(frame: ImageBitmap): Promise<Thing[]> {
   }
   const feed = objects.inputNames[0];
   const out = await objects.run({ [feed]: new ort.Tensor("float32", input, [1, 3, SIZE, SIZE]) });
-  const logits = out.logits.data as Float32Array;
-  const boxes = out.pred_boxes.data as Float32Array;
-  const classes = logits.length / (boxes.length / 4);
   const found: Thing[] = [];
-  for (let q = 0; q < boxes.length / 4; q++) {
-    let best = 0;
-    for (let c = 1; c < classes; c++) if (logits[q * classes + c] > logits[q * classes + best]) best = c;
-    const score = 1 / (1 + Math.exp(-logits[q * classes + best]));
-    // Seats seen from above are often mistaken for tables.
-    if (score < (NAMES[best] === "dining table" ? 0.78 : 0.62) || !USEFUL.has(NAMES[best])) continue;
-    const [cx, cy, w, h] = boxes.slice(q * 4, q * 4 + 4);
-    if (found.some((f) => f.name === NAMES[best] && Math.abs(f.x + f.w / 2 - cx) < f.w / 2 && Math.abs(f.y + f.h / 2 - cy) < f.h / 2)) continue;
-    found.push({ name: NAMES[best] === "potted plant" ? "plant" : NAMES[best] === "dining table" ? "table" : NAMES[best], score, x: cx - w / 2, y: cy - h / 2, w, h });
+  const add = (name: string, matters: Thing["matters"], score: number, [cx, cy, w, h]: Float32Array) => {
+    if (!found.some((f) => f.name === name && Math.abs(f.x + f.w / 2 - cx) < f.w / 2 && Math.abs(f.y + f.h / 2 - cy) < f.h / 2)) found.push({ name, matters, score, x: cx - w / 2, y: cy - h / 2, w, h });
+  };
+  if (many) {
+    const [scores, kinds, boxes] = [out.score.data as Float32Array, out.kind.data as Int32Array, out.box.data as Float32Array];
+    const order = Array.from(scores.keys()).sort((a, z) => scores[z] - scores[a]);
+    for (const q of order) {
+      if (scores[q] < 0.42) break;
+      const word = WORDS.get(kinds[q]);
+      if (word) add(word.name, word.matters, scores[q], boxes.slice(q * 4, q * 4 + 4));
+    }
+  } else {
+    const [logits, boxes] = [out.logits.data as Float32Array, out.pred_boxes.data as Float32Array];
+    const classes = logits.length / (boxes.length / 4);
+    for (let q = 0; q < boxes.length / 4; q++) {
+      let best = 0;
+      for (let c = 1; c < classes; c++) if (logits[q * classes + c] > logits[q * classes + best]) best = c;
+      const score = 1 / (1 + Math.exp(-logits[q * classes + best]));
+      // Seats seen from above are often mistaken for tables.
+      if (score < (NAMES[best] === "dining table" ? 0.78 : 0.62) || !USEFUL.has(NAMES[best])) continue;
+      add(NAMES[best] === "dining table" ? "table" : NAMES[best], 2, score, boxes.slice(q * 4, q * 4 + 4));
+    }
   }
   for (const o of Object.values(out)) o.dispose?.();
   return found.sort((a, z) => z.score - a.score);
