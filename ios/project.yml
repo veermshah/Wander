@@ -1,0 +1,49 @@
+name: Wander
+options:
+  bundleIdPrefix: com.veermshah
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: DVX8YZ9GG9
+    TARGETED_DEVICE_FAMILY: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+packages:
+  WanderKit:
+    path: WanderKit
+targets:
+  Wander:
+    type: application
+    platform: iOS
+    sources:
+      - Wander
+    dependencies:
+      - package: WanderKit
+    info:
+      path: Wander/Info.plist
+      properties:
+        CFBundleDisplayName: Wander
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: { UIColorName: Void }
+        UIUserInterfaceStyle: Dark
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIRequiredDeviceCapabilities: [arm64, arkit]
+        UIAppFonts: [AtkinsonHyperlegibleNext.ttf]
+        NSCameraUsageDescription: Wander looks at your home through the camera and LiDAR to map it, to know where you are and to tell you what is ahead.
+        NSMotionUsageDescription: Wander uses the barometer to notice when you go up or down stairs.
+        ITSAppUsesNonExemptEncryption: false
+        # Only for trying the app against a copy of the services on this computer.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.veermshah.wander
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+        COREML_CODEGEN_LANGUAGE: None
