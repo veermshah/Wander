@@ -1,0 +1,153 @@
+:root {
+  --void: #0b0907;
+  --soot: #15110c;
+  --bark: #3b2d1b;
+  --amber: #e0932f;
+  --amber-lit: #f0ab4e;
+  --chalk: #ece8df;
+  --dust: #b9b0a2;
+  --gutter: clamp(1.25rem, 4vw, 4rem);
+  color-scheme: dark;
+}
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  background: var(--void);
+  scroll-padding-top: 5rem;
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  background: var(--void);
+  color: var(--chalk);
+  font-family: var(--font-face), system-ui, sans-serif;
+  font-size: clamp(1.125rem, 1.05rem + 0.3vw, 1.3125rem);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd,
+figure {
+  margin: 0;
+  padding: 0;
+}
+h1,
+h2,
+h3 {
+  font-weight: 600;
+  line-height: 1.06;
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+}
+p {
+  text-wrap: pretty;
+}
+ul,
+ol {
+  list-style: none;
+}
+a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1.5px;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+}
+:focus-visible {
+  outline: 3px solid var(--chalk);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+::selection {
+  background: var(--amber);
+  color: var(--void);
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.skip {
+  position: fixed;
+  z-index: 50;
+  top: 0.75rem;
+  left: 0.75rem;
+  padding: 0.75rem 1.25rem;
+  background: var(--chalk);
+  color: var(--void);
+  transform: translateY(-200%);
+}
+.skip:focus {
+  transform: none;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6em;
+  min-height: 3.5rem;
+  padding: 0.7rem 1.6rem;
+  border: 2px solid var(--amber);
+  border-radius: 6px;
+  background: var(--amber);
+  color: var(--void);
+  font-weight: 650;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+.button:hover {
+  background: var(--amber-lit);
+  border-color: var(--amber-lit);
+}
+.button:disabled {
+  opacity: 0.45;
+}
+.button.quiet {
+  border-color: #7d6440;
+  background: rgb(11 9 7 / 0.7);
+  color: var(--chalk);
+}
+.button.quiet:hover {
+  border-color: var(--amber);
+}
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7rem;
+  font-size: 1.375rem;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  text-decoration: none;
+}
+.wordmark svg {
+  display: block;
+  height: 1.75rem;
+  width: auto;
+}

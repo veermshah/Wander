@@ -1,1 +1,0 @@
-A Wander hotel corridor rendered as a Gaussian splat, with blue route markers tracing the path toward the far end of the hall.

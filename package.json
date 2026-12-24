@@ -1,0 +1,35 @@
+{
+  "name": "wander",
+  "version": "1.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "ort": "node scripts/copy-ort.mjs",
+    "dev": "npm run ort && next dev -p 4310",
+    "build": "npm run ort && next build",
+    "start": "next start -p 4310",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src tests scripts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "idb-keyval": "6.3.0",
+    "next": "16.5.3",
+    "onnxruntime-web": "1.31.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@types/three": "0.188.0",
+    "eslint": "^9",
+    "eslint-config-next": "16.5.3",
+    "playwright-core": "1.66.1",
+    "typescript": "^5",
+    "vitest": "5.1.2"
+  }
+}

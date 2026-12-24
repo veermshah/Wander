@@ -1,42 +1,13 @@
-# Local system files
-.DS_Store
-
-# Credentials and local environment
-.env
-.env.*
-!.env.example
-!.env.*.example
-
-# Next.js / JavaScript
 node_modules/
 .next/
 out/
-dist/
-.vercel/
+next-env.d.ts
 *.tsbuildinfo
-
-# Python
-__pycache__/
-*.py[cod]
-.venv/
-.pytest_cache/
-.ruff_cache/
-
-# Xcode local output and user settings
-DerivedData/
-xcuserdata/
-*.xcuserstate
-
-# Generated or exported map assets
-/maps/assets/*
-!/maps/assets/.gitkeep
-
-# Private scan evidence, annotation caches and generated review artifacts
-/artifacts/
-**/.annotation-cache/
-
-# Local agent instructions
-CLAUDE.md
-
-# Per-developer iOS secrets (backend key, Niantic token)
-apps/ios/Resources/LocalConfig.plist
+.env*
+!.env.example
+.vercel/
+.DS_Store
+# copied from onnxruntime-web on every build
+public/ort/
+.shots/
+.claude/

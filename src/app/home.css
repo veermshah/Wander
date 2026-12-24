@@ -1,0 +1,363 @@
+.top {
+  position: fixed;
+  z-index: 20;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.1rem var(--gutter);
+  background: linear-gradient(rgb(11 9 7 / 0.96) 68%, transparent);
+}
+.top nav {
+  display: flex;
+  align-items: center;
+  gap: clamp(1rem, 2.4vw, 2.25rem);
+  font-size: 1.0625rem;
+}
+.top nav a {
+  padding: 0.6rem 0;
+  text-decoration-color: transparent;
+}
+.top nav a:hover {
+  text-decoration-color: var(--amber);
+}
+.top nav .open {
+  padding: 0.6rem 1.1rem;
+  border: 2px solid #7d6440;
+  border-radius: 6px;
+  text-decoration: none;
+  font-weight: 600;
+}
+.top nav .open:hover {
+  border-color: var(--amber);
+}
+
+/* ---------------------------------------------------------------- story */
+.stage {
+  position: relative;
+}
+.track {
+  position: absolute;
+  inset: 0;
+}
+.view {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100svh;
+  overflow: hidden;
+}
+.view canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 0.5s;
+}
+.stage[data-state="ready"] canvas {
+  opacity: 1;
+}
+.stage[data-state="none"] .view {
+  background: url("/still.jpg") left center / cover;
+}
+.stage[data-state="none"] canvas {
+  display: none;
+}
+.sign {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  font-size: 1.0625rem;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+  transition: opacity 0.35s;
+  pointer-events: none;
+  translate: 0 -50%;
+}
+.sign[data-side="left"] {
+  translate: -100% -50%;
+}
+.sign[data-on="1"] {
+  opacity: 1;
+}
+.chapter {
+  position: relative;
+  min-height: 190vh;
+  min-height: 190svh;
+  padding: 0 var(--gutter);
+}
+.chapter.first {
+  min-height: 160vh;
+  min-height: 160svh;
+}
+.chapter.last {
+  min-height: 170vh;
+  min-height: 170svh;
+}
+.chapter > div {
+  position: sticky;
+  top: 50vh;
+  top: 50svh;
+  width: min(33rem, 40vw);
+  margin-left: auto;
+  /* Half its own height above the middle of the screen. */
+  translate: 0 -50%;
+}
+.chapter.first > div {
+  padding-top: 0;
+}
+.chapter::before {
+  /* Sticky needs room before it lets go; this keeps each block centred on arrival. */
+  content: "";
+  display: block;
+  height: 50vh;
+  height: 50svh;
+}
+.chapter::after {
+  content: "";
+  display: block;
+  height: 40vh;
+  height: 40svh;
+}
+.chapter h1 {
+  font-size: clamp(2.7rem, 4.7vw, 4.6rem);
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+.chapter h2 {
+  font-size: clamp(2.1rem, 3.5vw, 3.4rem);
+  line-height: 1.03;
+}
+.chapter p {
+  margin-top: 1.35rem;
+  max-width: 34em;
+  color: #d6cfc3;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem;
+  margin-top: 2rem;
+}
+.said {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.8rem;
+  align-items: start;
+  margin: 1.4rem 0 0 -0.75rem;
+  padding: 0.6rem 0.75rem;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--amber-lit);
+  font-size: 1.12em;
+  font-weight: 550;
+  line-height: 1.35;
+  text-align: left;
+}
+.said + .said {
+  margin-top: 0;
+}
+.said:hover {
+  background: rgb(224 147 47 / 0.12);
+}
+.said svg {
+  width: 1.5rem;
+  height: 1.35em;
+  fill: currentColor;
+}
+.said path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 4.6;
+}
+.said[data-on] path {
+  animation: speak 0.7s steps(3) infinite;
+}
+@keyframes speak {
+  0% {
+    opacity: 0.2;
+  }
+}
+
+/* ---------------------------------------------------------------- below */
+.block {
+  padding: clamp(5rem, 11vw, 9rem) var(--gutter) 0;
+}
+.block h2 {
+  font-size: clamp(2.1rem, 3.5vw, 3.4rem);
+}
+.use ol {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin-top: 3.2rem;
+}
+.use li {
+  position: relative;
+  padding: 2.4rem clamp(1.5rem, 3vw, 3rem) 0 0;
+}
+/* The route itself joins the three steps: five lines, a stop at each. */
+.use li::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 23px;
+  margin-top: -11px;
+  background: repeating-linear-gradient(var(--amber) 0 2px, transparent 2px 5.25px);
+  background-size: 100% 23px;
+}
+.use li::after {
+  content: "";
+  position: absolute;
+  top: -17px;
+  left: 0;
+  width: 35px;
+  height: 35px;
+  border: 8px solid var(--void);
+  border-radius: 50%;
+  background: var(--chalk);
+  box-sizing: border-box;
+}
+.use li:last-child::before {
+  right: 34%;
+  -webkit-mask: linear-gradient(90deg, #000 70%, transparent);
+  mask: linear-gradient(90deg, #000 70%, transparent);
+}
+.use h3 {
+  font-size: 1.65rem;
+}
+.use p {
+  margin-top: 0.7rem;
+  color: #d6cfc3;
+}
+.who dl {
+  margin-top: 2.2rem;
+}
+.who dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 0.4rem 2rem;
+  padding: 1.5rem 0;
+  border-top: 2px dotted #6b4d27;
+}
+.who dt {
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.who dd {
+  max-width: 36em;
+  color: #d6cfc3;
+}
+.limits {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 1.5rem 2rem;
+}
+.limits ul {
+  display: grid;
+  gap: 1.3rem;
+}
+.limits li {
+  max-width: 36em;
+}
+.bottom {
+  display: grid;
+  gap: 0.8rem;
+  margin-top: clamp(5rem, 11vw, 9rem);
+  padding: 2.5rem var(--gutter) calc(2.5rem + env(safe-area-inset-bottom));
+  border-top: 2px dotted #6b4d27;
+  color: var(--dust);
+  font-size: 1.0625rem;
+}
+.bottom .wordmark {
+  color: var(--chalk);
+  justify-self: start;
+}
+.bottom p {
+  max-width: 46em;
+}
+
+@media (max-width: 760px), (max-aspect-ratio: 85/100) {
+  .top nav a:not(.open) {
+    display: none;
+  }
+  .chapter > div {
+    top: 5.6rem;
+    width: auto;
+    margin: 0;
+    translate: none;
+  }
+  .chapter::before {
+    height: 5.6rem;
+  }
+  .chapter:not(.first)::before {
+    height: 30vh;
+    height: 30svh;
+  }
+  .chapter h1 {
+    font-size: clamp(2.2rem, 10vw, 3.4rem);
+  }
+  .chapter h2 {
+    font-size: clamp(1.85rem, 8vw, 2.8rem);
+  }
+  .chapter p {
+    margin-top: 0.85rem;
+  }
+  .actions {
+    margin-top: 1.2rem;
+    gap: 0.7rem;
+  }
+  /* The same link is in the header, right above. */
+  .first .actions .quiet {
+    display: none;
+  }
+  .said {
+    margin-top: 0.8rem;
+  }
+  .sign {
+    font-size: 0.9375rem;
+  }
+  .use ol {
+    grid-template-columns: 1fr;
+    gap: 3rem;
+    margin-top: 2.5rem;
+  }
+  .use li {
+    padding: 0 0 0 3.4rem;
+  }
+  .use li::before,
+  .use li:last-child::before {
+    inset: 0.4rem auto -3.4rem 6px;
+    width: 23px;
+    height: auto;
+    margin: 0;
+    background: repeating-linear-gradient(90deg, var(--amber) 0 2px, transparent 2px 5.25px);
+    -webkit-mask: none;
+    mask: none;
+  }
+  .use li:last-child::before {
+    bottom: 0;
+    -webkit-mask: linear-gradient(#000 60%, transparent);
+    mask: linear-gradient(#000 60%, transparent);
+  }
+  .use li::after {
+    top: 0;
+  }
+  .who dl > div,
+  .limits {
+    grid-template-columns: 1fr;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
