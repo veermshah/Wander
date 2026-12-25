@@ -19,6 +19,8 @@ import time
 import traceback
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from .home import SITE, Offline, Refused, Wander, connect, kept, open_url
@@ -38,6 +40,18 @@ def tell(text: str) -> None:
     """A Mac notification. The words are passed as arguments, never as part of a script."""
     script = "on run argv\ndisplay notification (item 1 of argv) with title \"Wander\"\nend run"
     subprocess.run(["/usr/bin/osascript", "-e", script, text], capture_output=True)
+
+
+@contextmanager
+def awake() -> Iterator[None]:
+    """Keeps the Mac from going to sleep by itself, also on battery. Closing the lid still puts it to sleep."""
+    # Tied to this process, so it ends with it even if the builder is killed.
+    held = subprocess.Popen(["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())])
+    try:
+        yield
+    finally:
+        held.terminate()
+        held.wait()
 
 
 def one(me: Wander, home: dict) -> None:
@@ -132,7 +146,8 @@ def watch(forever: bool = True) -> None:
                 answer = me.ask("POST", "work/next")
                 bell, asked = answer["bell"], time.time()
                 if answer["home"]:
-                    one(me, answer["home"])
+                    with awake():
+                        one(me, answer["home"])
                     bell = ""
                     continue
                 if not forever:
@@ -213,7 +228,8 @@ def main() -> None:
         case ["build", scan, home]:
             from .build import build
 
-            build(Path(scan), Path(home))
+            with awake():
+                build(Path(scan), Path(home))
         case _:
             print(__doc__)
 

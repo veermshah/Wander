@@ -1,7 +1,10 @@
 import io
 import json
+import os
+import subprocess
 import sys
 import tarfile
+import time
 import zlib
 from pathlib import Path
 
@@ -11,6 +14,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from wander_builder import landmarks, scan, space  # noqa: E402
+from wander_builder.__main__ import awake  # noqa: E402
 from wander_builder.features import Seen  # noqa: E402
 from wander_builder.rigid import ransac, turn  # noqa: E402
 
@@ -137,3 +141,19 @@ def test_finds_a_phone_from_one_picture(tmp_path):
     yaw, place, agree, clear = landmarks.locate(kept, prints, seen, turn(-2.0) @ pose[:3, :3])
     assert np.linalg.norm(place - pose[:3, 3]) < 0.03 and abs(yaw - 2.0) < 0.01
     assert agree > 100 and clear > 5
+
+
+def test_keeps_the_mac_awake_only_while_building():
+    def held():
+        said = subprocess.run(["/usr/bin/pmset", "-g", "assertions"], capture_output=True, text=True).stdout
+        return f"Created for PID: {os.getpid()}." in said
+
+    assert not held()
+    with pytest.raises(RuntimeError), awake():
+        for _ in range(50):
+            if held():
+                break
+            time.sleep(0.1)
+        assert held()
+        raise RuntimeError("a build that goes wrong")
+    assert not held()
